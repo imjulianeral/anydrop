@@ -1,13 +1,16 @@
-const localOrigins = new Set([
+import { websiteOrigin } from "./domain.ts";
+
+const knownOrigins = new Set([
   "http://127.0.0.1:3000",
   "http://localhost:3000",
+  websiteOrigin,
 ]);
 
-const websiteOrigin =
+const workersDevOrigin =
   /^https:\/\/anyshare-website(?:-[\w-]+)?\.[\w.-]+\.workers\.dev$/u;
 
 const allowOrigin = (origin = "") =>
-  localOrigins.has(origin) || websiteOrigin.test(origin)
+  knownOrigins.has(origin) || workersDevOrigin.test(origin)
     ? origin
     : "http://localhost:3000";
 

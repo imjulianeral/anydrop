@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Phemera Identity</title>
+<style>
+  :root {
+    --ink: #0a0a0a;
+    --paper: #fafafa;
+    --phosphor: #c5ff3d;
+    --mute: #6b6b6b;
+    --rule: #e4e4e4;
+    --night-mute: #8a8a8a;
+    --night-rule: #232323;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  ::selection { background: var(--phosphor); color: var(--ink); }
+  img { display: block; max-width: 100%; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 48px); }
+
+  .night { background: var(--ink); color: var(--paper); }
+  .hero { min-height: min(88vh, 820px); display: grid; place-items: center; position: relative; }
+  .hero img { width: min(760px, 86vw); }
+  .hero p {
+    position: absolute; bottom: 32px; left: 0; right: 0; text-align: center;
+    color: var(--night-mute); font-size: 13px; margin: 0;
+  }
+
+  section { padding: clamp(56px, 9vw, 120px) 0; border-top: 1px solid var(--rule); }
+  .night section, section.night { border-top-color: var(--night-rule); }
+  h2 { font-size: clamp(22px, 2.4vw, 30px); font-weight: 600; letter-spacing: -0.02em; margin: 0 0 12px; }
+  .lede { max-width: 62ch; color: var(--mute); margin: 0 0 48px; }
+  .night .lede { color: var(--night-mute); }
+
+  .idea { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(32px, 6vw, 96px); align-items: center; }
+  .idea figure { margin: 0; }
+  .parts { display: grid; grid-template-columns: repeat(3, auto); gap: 28px; justify-content: start; margin-top: 32px; }
+  .parts div { font-size: 13px; color: var(--mute); }
+  .parts b { display: block; color: var(--ink); font-weight: 600; font-size: 15px; }
+
+  .sizes { display: flex; align-items: end; gap: clamp(20px, 4vw, 56px); flex-wrap: wrap; }
+  .sizes figure { margin: 0; display: grid; gap: 10px; justify-items: start; }
+  figcaption { font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+  .night figcaption { color: var(--night-mute); }
+
+  .pair { display: grid; grid-template-columns: 1fr 1fr; }
+  .pair > div { padding: clamp(40px, 7vw, 96px) clamp(24px, 5vw, 64px); display: grid; place-items: center; min-height: 320px; }
+  .pair img { width: min(520px, 100%); }
+  .pair .light { background: #fff; }
+  .pair .dark { background: var(--ink); }
+
+  .icons { display: flex; gap: clamp(20px, 3vw, 40px); align-items: end; flex-wrap: wrap; }
+  .icons img { border-radius: 22.5%; }
+  .icons .tile { box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 12px 32px -12px rgb(0 0 0 / .35); }
+
+  .swatches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .sw { border-radius: 14px; padding: 20px; min-height: 180px; display: flex; flex-direction: column; justify-content: space-between; }
+  .sw b { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+  .sw span { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .75; }
+  .sw.ink { background: var(--ink); color: var(--paper); }
+  .sw.paper { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
+  .sw.ph { background: var(--ink); color: var(--phosphor); }
+  .sw.ph i { display: block; height: 3px; background: var(--phosphor); border-radius: 2px; margin: 18px 0; }
+  .rule { margin-top: 24px; max-width: 62ch; color: var(--mute); }
+
+  .anim { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .anim > div { border-radius: 14px; display: grid; place-items: center; padding: 56px 24px; }
+  .anim img { width: 140px; }
+
+  footer { padding: 40px 0 56px; color: var(--mute); font-size: 13px; border-top: 1px solid var(--rule); }
+
+  @media (max-width: 760px) {
+    .idea, .pair, .anim { grid-template-columns: 1fr; }
+    .swatches { grid-template-columns: 1fr; }
+    .sw { min-height: 120px; }
+    .parts { grid-template-columns: 1fr; gap: 14px; }
+  }
+</style>
+</head>
+<body>
+  <header class="night hero">
+    <img src="../../public/brand/phemera-logo-signal.svg" alt="Phemera" />
+    <p>Identity v1 · mark, wordmark, logo, app icon</p>
+  </header>
+
+  <main>
+    <section>
+      <div class="wrap idea">
+        <div>
+          <h2>φ, halfway gone</h2>
+          <p class="lede">Ephemera comes from the Greek ἐφήμερος, “lasting a day”, and the φ at its root is the mark. One half of its ring is solid. The other half is a hairline trace, the outline of what was there. A vertical axis runs between them: the link that still holds the key after the content is gone.</p>
+          <div class="parts">
+            <div><b>Presence</b>solid half ring</div>
+            <div><b>Axis</b>the link and its key</div>
+            <div><b>Trace</b>what remains after expiry</div>
+          </div>
+        </div>
+        <figure><img src="../../public/brand/phemera-mark.svg" alt="The Phemera mark" style="width:min(360px,70vw);margin:auto" /></figure>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>Mark at size</h2>
+        <p class="lede">The trace thins with the mark and drops out below 24px, which suits an idea about disappearing. The favicon is its own optical cut: no stencil gap, and a heavier trace so the ring still closes at 16px.</p>
+        <div class="sizes">
+          <figure><img src="../../public/brand/phemera-mark.svg" alt="" style="width:146px" /><figcaption>176 px</figcaption></figure>
+          <figure><img src="../../public/brand/phemera-mark.svg" alt="" style="width:53px" /><figcaption>64 px</figcaption></figure>
+          <figure><img src="../../public/brand/phemera-mark.svg" alt="" style="width:26px" /><figcaption>32 px</figcaption></figure>
+          <figure><img src="../../public/favicon.svg" alt="" style="width:32px" /><figcaption>favicon 32</figcaption></figure>
+          <figure><img src="../../public/favicon.svg" alt="" style="width:16px" /><figcaption>favicon 16</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section style="padding:0">
+      <div class="pair">
+        <div class="light"><img src="../../public/brand/phemera-wordmark.svg" alt="Phemera wordmark" /></div>
+        <div class="dark"><img src="../../public/brand/phemera-wordmark-white.svg" alt="Phemera wordmark, white" /></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>Wordmark</h2>
+        <p class="lede">Drawn letters, not a typeface: squared geometric bowls built on the same ring as the mark. Every bowl and arch is cut away from its stem by a hairline stencil gap, as if the letters could come apart. At text sizes the gaps close up and the wordmark reads solid.</p>
+        <img src="../../public/brand/phemera-logo.svg" alt="Phemera logo" style="width:min(640px,100%)" />
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>App icon</h2>
+        <p class="lede">Paper on ink, with the trace in phosphor. The PNG exports are full-bleed so iOS and Android can apply their own masks. Sizes of 64 px and below use a heavier trace.</p>
+        <div class="icons">
+          <figure style="margin:0"><img class="tile" src="../../public/brand/phemera-app-icon.svg" alt="" style="width:200px;border-radius:0;box-shadow:none;filter:drop-shadow(0 12px 24px rgb(0 0 0 / .25))" /><figcaption>1024 master</figcaption></figure>
+          <figure style="margin:0"><img class="tile" src="../../public/apple-touch-icon.png" alt="" style="width:90px" /><figcaption>180 touch</figcaption></figure>
+          <figure style="margin:0"><img class="tile" src="preview/icon-64.png" alt="" style="width:64px" /><figcaption>64</figcaption></figure>
+          <figure style="margin:0"><img class="tile" src="preview/icon-32.png" alt="" style="width:32px" /><figcaption>32</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>Colour</h2>
+        <p class="lede">Two neutrals do nearly all the work. Phosphor is the one signal colour.</p>
+        <div class="swatches">
+          <div class="sw ink"><b>Ink</b><span>#0A0A0A · app foreground</span></div>
+          <div class="sw paper"><b>Paper</b><span>#FAFAFA · app background</span></div>
+          <div class="sw ph"><b>Phosphor</b><i></i><span>#C5FF3D · trace only, dark surfaces only</span></div>
+        </div>
+        <p class="rule">Phosphor only glows in the dark. It colours the trace and nothing else, and only on ink. On light surfaces the mark is ink only. That keeps the accent rare, and phosphor on white has too little contrast to read anyway.</p>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2>In motion</h2>
+        <p class="lede">The trace draws itself, holds, then erases from its own starting point. This file can double as a loading state. With reduced motion turned on, it stays still.</p>
+        <div class="anim">
+          <div style="background:#fff;box-shadow:inset 0 0 0 1px var(--rule)"><img src="../../public/brand/phemera-mark-animated.svg" alt="Animated Phemera mark" /></div>
+          <div style="background:var(--ink)"><img src="../../public/brand/phemera-mark-signal.svg" alt="Phemera mark, signal version" /></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer><div class="wrap">Phemera identity · files in apps/web/public/brand · generator in apps/web/.impeccable/brand</div></footer>
+</body>
+</html>

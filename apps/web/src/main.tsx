@@ -2,11 +2,13 @@ import { RouterProvider, createRouter } from "@tanstack/react-router";
 import { ThemeProvider } from "next-themes";
 import ReactDOM from "react-dom/client";
 
+import { startAnimatedFavicon } from "#/lib/animated-favicon.ts";
 import { migrateLegacyStorage } from "#/lib/legacy-storage.ts";
 
 import { routeTree } from "./routeTree.gen";
 
 migrateLegacyStorage();
+startAnimatedFavicon();
 
 const router = createRouter({
   routeTree,

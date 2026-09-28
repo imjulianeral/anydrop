@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 
 import { DatabaseUrl } from "./db.ts";
+import { websiteOrigin } from "./domain.ts";
 import { FilesS3 } from "./files.ts";
 import { backendPort } from "./ports.ts";
 import { BackendSecretKeyBase, ExpireSecret } from "./secrets.ts";
@@ -22,15 +23,21 @@ export class ElixirBackend extends Cloudflare.Container<ElixirBackend>()(
   "ElixirBackend",
   Effect.gen(function* () {
     const files = yield* FilesS3;
-    const authOrigin = yield* Config.String("AUTH_ORIGIN").pipe(
-      Config.withDefault("http://localhost:3000")
-    );
+    const dev = yield* ALCHEMY_DEV;
+    // Passkeys, Google sign-in and the mail HELO name all derive from this.
+    const authOrigin = dev
+      ? yield* Config.String("AUTH_ORIGIN").pipe(
+          Config.withDefault("http://localhost:3000")
+        )
+      : websiteOrigin;
 
     return {
       context: backendDir,
       env: {
+        // The cable plug rejects WebSocket origins outside this list.
+        ALLOWED_ORIGINS: websiteOrigin,
         // `alchemy dev` sets the Effect config, not process.env.
-        ALCHEMY_DEV: String(yield* ALCHEMY_DEV),
+        ALCHEMY_DEV: String(dev),
         // Encoded to survive Alchemy's dev loopback rewrite; runtime.exs decodes it.
         AUTH_ORIGIN: encodeURIComponent(authOrigin),
         DATABASE_URL: yield* DatabaseUrl,

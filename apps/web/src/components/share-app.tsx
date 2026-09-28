@@ -3,7 +3,6 @@ import {
   Building2,
   Link as LinkIcon,
   MonitorSmartphone,
-  Users,
   UsersRound,
 } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -33,6 +32,7 @@ import {
 } from "#/components/motion/popover-morph.tsx";
 import { ShaderBackground } from "#/components/motion/shader-background.tsx";
 import { PeerCarousel } from "#/components/peer-carousel.tsx";
+import { PhemeraLogo } from "#/components/phemera-logo.tsx";
 import {
   ArrowLeft,
   LayoutDashboard,
@@ -305,16 +305,18 @@ export function ShareApp({
         }}
       >
         <ShareBackdrop light={isLight} />
-        <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col items-center gap-3 px-5 py-5 sm:flex-row sm:px-9 sm:py-7">
-          <div className="flex w-full sm:w-auto sm:flex-1">
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-30 grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-3 px-5 py-5 sm:grid-cols-[1fr_auto_1fr] sm:px-9 sm:py-7">
+          <PhemeraLogo className="col-start-1 row-start-1 h-5 w-auto justify-self-start sm:h-6" />
+          <div className="col-span-2 row-start-2 justify-self-center sm:col-span-1 sm:col-start-2 sm:row-start-1">
+            <CircleSwitch
+              filter={filter}
+              organization={hasTeam}
+              onFilterChange={setFilter}
+            />
+          </div>
+          <div className="col-start-2 row-start-1 justify-self-end sm:col-start-3">
             <DeviceBadge self={self} connected={connected} />
           </div>
-          <CircleSwitch
-            filter={filter}
-            organization={hasTeam}
-            onFilterChange={setFilter}
-          />
-          <div aria-hidden="true" className="hidden sm:block sm:flex-1" />
         </header>
         <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pt-24 sm:px-9 sm:pt-16">
           <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-9 py-8 sm:gap-12">
@@ -588,7 +590,10 @@ function CircleSwitch({
   onFilterChange,
 }: {
   filter: CircleFilter;
-  /** Enterprise accounts see everyone else's devices as their organization. */
+  /**
+   * Enterprise accounts see everyone else's devices as their organization;
+   * everyone else sees the devices on their network.
+   */
   organization: boolean;
   onFilterChange: (filter: CircleFilter) => void;
 }) {
@@ -601,10 +606,10 @@ function CircleSwitch({
       onSelect={onFilterChange}
       items={[
         { value: "groups", label: "Groups", icon: UsersRound },
-        { value: "mine", label: "Your devices", icon: MonitorSmartphone },
+        { value: "mine", label: "Devices", icon: MonitorSmartphone },
         organization
           ? { value: "others", label: "Organization", icon: Building2 }
-          : { value: "others", label: "Friends", icon: Users },
+          : { value: "others", label: "Local", icon: Radio },
       ]}
     />
   );
@@ -770,7 +775,7 @@ function DeviceBadge({ self, connected }: { self: Peer; connected: boolean }) {
       </MorphPopoverTrigger>
       <MorphPopoverContent
         side="bottom"
-        align="start"
+        align="end"
         className="max-h-[70dvh] w-[min(20rem,calc(100vw-2rem))] overflow-y-auto"
       >
         <SelfCard connected={connected} device={self} />

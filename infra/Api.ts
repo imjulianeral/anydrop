@@ -5,10 +5,11 @@ import * as HttpServerResponse from "effect/unstable/http/HttpServerResponse";
 
 import Backend from "./Backend.ts";
 import { corsHeaders } from "./cors.ts";
+import { apiDomain } from "./domain.ts";
 
 export default class Api extends Cloudflare.Worker<Api>()(
   "Api",
-  { main: import.meta.url },
+  { domain: apiDomain, main: import.meta.url },
   Effect.gen(function* () {
     const backends = yield* Backend;
 

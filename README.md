@@ -15,7 +15,9 @@ export class ElixirBackend extends Cloudflare.Container<ElixirBackend>()("Elixir
 });
 ```
 
-A Durable Object starts that container and talks to Phoenix on port 8080. The API Worker is the public URL in front of that Durable Object. The Vite site receives that URL as `VITE_API_URL`. The backend CORS policy allows the local Vite origin and `https://anyshare-website-*.workers.dev`.
+A Durable Object starts that container and talks to Phoenix on port 8080. The API Worker is the public URL in front of that Durable Object. The Vite site receives that URL as `VITE_API_URL`. The backend CORS policy allows the local Vite origin, `https://phemera.link`, and `https://anyshare-website-*.workers.dev`.
+
+In production the site is served at `https://phemera.link` (`www.phemera.link` redirects there) and the API at `https://api.phemera.link`. Alchemy attaches both as Worker custom domains, creating the DNS records and certificates in the `phemera.link` zone. The hostnames live in `infra/domain.ts`. Deploys set `AUTH_ORIGIN` to the site origin, so passkeys, Google sign-in, and the mail HELO name all use `phemera.link`.
 
 ## Prerequisites
 

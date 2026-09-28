@@ -1,0 +1,68 @@
+[
+  {
+    "id": "keyline",
+    "title": "Keyline",
+    "note": "The Greek φ from ἐφήμερος. Half its ring is solid, half is a trace, and the axis between them turns blue: the link that carries the key.",
+    "group": "marks"
+  },
+  {
+    "id": "slashes",
+    "title": "Slashes",
+    "note": "The // that starts every link. One stroke is solid; the second is thin and blue, already fading out.",
+    "group": "marks"
+  },
+  {
+    "id": "zeno",
+    "title": "Zeno",
+    "note": "A block of data, then copies of it that halve and step away. Like Zeno's paradox, the last step never quite arrives.",
+    "group": "marks"
+  },
+  {
+    "id": "visor",
+    "title": "Visor",
+    "note": "A closed body with one scan line out. It is the slit a message leaves through, and the visor of a night city.",
+    "group": "marks"
+  },
+  {
+    "id": "halves",
+    "title": "Halves",
+    "note": "A square cut on the diagonal: the content, and the key that opens it. The blue half has already moved off along the cut.",
+    "group": "marks"
+  },
+  {
+    "id": "cone",
+    "title": "Cone",
+    "note": "The physicist's light cone: past below, future above. They meet only at the present, and the gap between them is the moment Phemera lives in.",
+    "group": "marks"
+  },
+  {
+    "id": "bayer",
+    "title": "Bayer",
+    "note": "The φ, with its fading half rebuilt as pixels that thin out from top to bottom through an ordered dither, the way a 1-bit screen fades.",
+    "group": "dissolve"
+  },
+  {
+    "id": "dither",
+    "title": "Dither",
+    "note": "A disc, solid on the left and dithering to nothing on the right. The pixels that are left are the blue ones, the part still on its way.",
+    "group": "dissolve"
+  },
+  {
+    "id": "echo",
+    "title": "Echo",
+    "note": "The link's slash, followed by its echoes. Each one is half as heavy and a little further out, like a signal ringing down.",
+    "group": "dissolve"
+  },
+  {
+    "id": "afterimage",
+    "title": "Afterimage",
+    "note": "A block of data moving up and to the right, with fading copies of where it just was. The afterimage on a phosphor screen, in blue.",
+    "group": "dissolve"
+  },
+  {
+    "id": "sublimate",
+    "title": "Sublimate",
+    "note": "A solid block whose far corner turns to pixels and lifts off, the way ice goes straight to vapour. The core stays solid while the edge goes.",
+    "group": "dissolve"
+  }
+]

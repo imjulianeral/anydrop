@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { CopyMessageButton } from "#/components/copy-message-button.tsx";
 import { EmptyState } from "#/components/empty-state.tsx";
 import { FilePreview, startFileDownload } from "#/components/file-preview.tsx";
 import { LargeSecretContent } from "#/components/large-secret-content.tsx";
@@ -353,20 +354,7 @@ function OpenedSecret({
           <p className="max-h-[50dvh] overflow-y-auto text-sm leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap">
             {opened.body}
           </p>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(opened.body);
-                island.success("Message copied");
-              } catch {
-                island.error("Could not copy the message");
-              }
-            }}
-          >
-            Copy message
-          </Button>
+          <CopyMessageButton text={opened.body} />
         </>
       ) : (
         <FilePreview

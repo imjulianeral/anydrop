@@ -8,6 +8,7 @@ import * as Layer from "effect/Layer";
 
 import Api from "./infra/Api.ts";
 import { LocalPostgres } from "./infra/db.ts";
+import { websiteDomain } from "./infra/domain.ts";
 import { Files } from "./infra/files.ts";
 import { websitePort } from "./infra/ports.ts";
 
@@ -15,7 +16,7 @@ const webDir = `${import.meta.dirname}/apps/web`;
 
 export default Alchemy.Stack(
   // Still named for AnyShare: renaming the stack would recreate every Cloudflare
-  // resource and change the workers.dev URLs that CORS allows.
+  // resource. The workers.dev URLs stay allowed by CORS next to the custom domain.
   "AnyShare",
   {
     providers: Layer.mergeAll(
@@ -40,6 +41,7 @@ export default Alchemy.Stack(
         runWorkerFirst: dev ? true : ["/auth/*"],
       },
       dev: { port: websitePort },
+      domain: { name: websiteDomain, redirects: [`www.${websiteDomain}`] },
       env: {
         API_URL: api.url.as<string>(),
         VITE_API_URL: api.url.as<string>(),

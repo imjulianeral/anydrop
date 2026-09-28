@@ -4,6 +4,7 @@ import { useTheme } from "next-themes";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { CopyMessageButton } from "#/components/copy-message-button.tsx";
 import { ExpiryCountdown } from "#/components/expiry-countdown.tsx";
 import {
   MagneticButton,
@@ -11,14 +12,10 @@ import {
 } from "#/components/motion/button/magnetic.tsx";
 import { Input } from "#/components/motion/input.tsx";
 import { Loader } from "#/components/motion/loader.tsx";
+import { Magnetic } from "#/components/motion/magnetic.tsx";
 import { ScrollProgress } from "#/components/motion/scroll-progress.tsx";
 import { ShaderBackground } from "#/components/motion/shader-background.tsx";
-import {
-  ArrowUpRight,
-  Copy,
-  Download,
-  Send,
-} from "#/components/rune-icons.tsx";
+import { ArrowUpRight, Download, Send } from "#/components/rune-icons.tsx";
 import { SecretContent } from "#/components/secret-content.tsx";
 import { ThemeSwitch } from "#/components/theme-switch.tsx";
 import {
@@ -33,7 +30,6 @@ import { resolveAssetUrl, unlockShortLink } from "#/lib/api.ts";
 import type { ShortLink } from "#/lib/api.ts";
 import { attempt } from "#/lib/attempt.ts";
 import { noteBrowserDownload } from "#/lib/file-transfers.ts";
-import { island } from "#/lib/island.ts";
 import { displayFilename, formatBytes } from "#/lib/media.ts";
 import { cn } from "#/lib/utils.ts";
 
@@ -54,18 +50,6 @@ export function ShortLinkPage() {
       globalThis.location.replace(drop.url);
     }
   }, [drop.kind, drop.url]);
-
-  const copyMessage = async () => {
-    if (!drop.body) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(drop.body);
-      island.success("Message copied");
-    } catch {
-      island.error("Could not copy the message");
-    }
-  };
 
   const openProtectedLink = async () => {
     setBusy(true);
@@ -185,9 +169,6 @@ export function ShortLinkPage() {
           body={drop.body ?? ""}
           createdAt={drop.created_at}
           expiresAt={drop.expires_at}
-          onCopy={() => {
-            void copyMessage();
-          }}
         />
       </PageShell>
     );
@@ -293,12 +274,10 @@ function SharedMessage({
   body,
   createdAt,
   expiresAt,
-  onCopy,
 }: {
   body: string;
   createdAt: string;
   expiresAt: string;
-  onCopy: () => void;
 }) {
   const scrollRef = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ container: scrollRef });
@@ -354,16 +333,14 @@ function SharedMessage({
         </section>
       </div>
       <ExpiryCountdown createdAt={createdAt} expiresAt={expiresAt} />
-      <MagneticButton
-        className="w-full focus-visible:outline-2 focus-visible:outline-offset-4"
-        magneticClassName="w-full shrink-0"
-        size="lg"
-        type="button"
-        onClick={onCopy}
-      >
-        <Copy aria-hidden="true" className="size-4" />
-        Copy message
-      </MagneticButton>
+      <Magnetic strength={0.25} className="w-full shrink-0">
+        <CopyMessageButton
+          text={body}
+          variant="primary"
+          size="lg"
+          className="w-full focus-visible:outline-2 focus-visible:outline-offset-4"
+        />
+      </Magnetic>
     </div>
   );
 }
