@@ -6,6 +6,7 @@ import {
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
+import { PhemeraLogo } from "#/components/phemera-logo.tsx";
 import { ApiError, getShortLink } from "#/lib/api.ts";
 import {
   isRouteModuleLoadError,
@@ -102,6 +103,12 @@ function ShortLinkStatus({
 }) {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
+      <a
+        className="mb-4 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4"
+        href="/"
+      >
+        <PhemeraLogo className="h-6 w-auto" />
+      </a>
       <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
       <p className="text-muted-foreground max-w-sm text-sm">{description}</p>
       {action}

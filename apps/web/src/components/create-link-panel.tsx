@@ -1,3 +1,4 @@
+import { Palette } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 
@@ -12,6 +13,7 @@ import { MorphingView } from "#/components/motion/morphing-modal.tsx";
 import { PasswordOptions } from "#/components/password-options.tsx";
 import {
   Check,
+  Clock,
   Copy,
   FileIcon,
   Link2,
@@ -57,6 +59,15 @@ const choices = [
     icon: FileIcon,
   },
 ] as const;
+
+// The three link types: quiet outlined tiles, icon above a left-aligned label.
+const linkTypeClass =
+  "group border-border text-foreground hover:border-foreground/25 hover:bg-foreground/[0.03] flex h-20 w-full min-w-0 cursor-pointer flex-col items-start justify-between rounded-xl border p-3 text-left text-sm font-medium transition duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 active:scale-[0.98] motion-reduce:transform-none";
+
+// Link tools sit below the types, a step quieter: same radius, no outline.
+// Each sizes to its label so neither wraps in the narrow panel.
+const linkToolClass =
+  "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.04] flex h-11 flex-auto cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2";
 
 const copyLinkItems: ActionSwapItem[] = [
   {
@@ -246,7 +257,8 @@ function MessageLinkForm({
         onSubmit();
       }}
     >
-      <label htmlFor={id} className="text-sm font-medium">
+      {/* The panel heading already reads "Message"; keep the name for AT only. */}
+      <label htmlFor={id} className="sr-only">
         Message
       </label>
       <textarea
@@ -285,7 +297,7 @@ function MessageLinkForm({
           disabled={busy || value.trim() === "" || passwordTooShort}
           aria-busy={busy}
         >
-          {busy ? "Creating…" : "Create message link"}
+          {busy ? "Creating…" : "Create link"}
         </button>
       </div>
     </form>
@@ -321,17 +333,15 @@ function UploadProgress({
 }
 
 export function CreateLinkPanel({
-  created,
-  onCreated,
   onBusyChange,
   onClose,
   onViewHistory,
+  onCustomizePage,
 }: {
-  created: ShortLink | null;
-  onCreated: (link: ShortLink) => void;
   onBusyChange: (busy: boolean) => void;
   onClose: () => void;
   onViewHistory: () => void;
+  onCustomizePage: () => void;
 }) {
   const { token } = useAppSession();
   const messageId = useId();
@@ -346,6 +356,13 @@ export function CreateLinkPanel({
   const copyResetTimer = useRef(0);
   const busyRef = useRef(false);
   const [kind, setKind] = useState<LinkKind | null>(null);
+  // The latest link, copyable only from the form that made it. Going back or
+  // closing the modal (which unmounts this panel) forgets it.
+  const [created, setCreated] = useState<ShortLink | null>(null);
+  const goBack = () => {
+    setKind(null);
+    setCreated(null);
+  };
   const [url, setUrl] = useState("");
   const [message, setMessage] = useState("");
   const [attachment, setAttachment] = useState<AttachmentUploadItem | null>(
@@ -394,7 +411,7 @@ export function CreateLinkPanel({
   const finish = (link: ShortLink, title: string) => {
     clearTimeout(copyResetTimer.current);
     setCopyStatus("copy");
-    onCreated(link);
+    setCreated(link);
     setExpiration(defaultExpiration);
     setPassword(null);
     island.success(title);
@@ -586,7 +603,7 @@ export function CreateLinkPanel({
     password,
     onPasswordChange: setPassword,
     passwordTooShort,
-    onCancel: () => setKind(null),
+    onCancel: goBack,
   };
 
   return (
@@ -597,30 +614,56 @@ export function CreateLinkPanel({
             selected={selected}
             busy={busy}
             backButton={backButton}
-            onBack={() => setKind(null)}
+            onBack={goBack}
             onClose={onClose}
           />
           {kind === null ? (
-            <fieldset className="flex min-w-0 flex-col gap-2">
-              <legend className="sr-only">Link type</legend>
-              {choices.map((choice) => {
-                const Icon = choice.icon;
-                return (
-                  <button
-                    ref={(node) => {
-                      optionButtons.current[choice.kind] = node;
-                    }}
-                    key={choice.kind}
-                    type="button"
-                    className="bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08] flex w-full cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 active:scale-[0.98] motion-reduce:transform-none"
-                    onClick={() => setKind(choice.kind)}
-                  >
-                    <Icon aria-hidden="true" className="size-4 shrink-0" />
-                    {choice.label}
-                  </button>
-                );
-              })}
-            </fieldset>
+            <div className="flex min-w-0 flex-col">
+              <fieldset className="grid min-w-0 grid-cols-3 gap-2">
+                <legend className="sr-only">Link type</legend>
+                {choices.map((choice) => {
+                  const Icon = choice.icon;
+                  return (
+                    <button
+                      ref={(node) => {
+                        optionButtons.current[choice.kind] = node;
+                      }}
+                      key={choice.kind}
+                      type="button"
+                      className={linkTypeClass}
+                      onClick={() => setKind(choice.kind)}
+                    >
+                      <Icon
+                        aria-hidden="true"
+                        className="text-muted-foreground group-hover:text-foreground size-4 shrink-0 transition-colors duration-150"
+                      />
+                      <span className="leading-snug">{choice.label}</span>
+                    </button>
+                  );
+                })}
+              </fieldset>
+              <nav
+                aria-label="Link tools"
+                className="border-border mt-4 flex min-w-0 gap-1 border-t pt-3"
+              >
+                <button
+                  type="button"
+                  className={linkToolClass}
+                  onClick={onViewHistory}
+                >
+                  <Clock aria-hidden="true" className="size-4 shrink-0" />
+                  Link history
+                </button>
+                <button
+                  type="button"
+                  className={linkToolClass}
+                  onClick={onCustomizePage}
+                >
+                  <Palette aria-hidden="true" className="size-4 shrink-0" />
+                  Customize link page
+                </button>
+              </nav>
+            </div>
           ) : null}
           {kind === "url" ? (
             <UrlLinkForm
@@ -692,7 +735,7 @@ export function CreateLinkPanel({
                     <button
                       type="button"
                       className={cancelButtonClass}
-                      onClick={() => setKind(null)}
+                      onClick={goBack}
                     >
                       Cancel
                     </button>
@@ -704,14 +747,15 @@ export function CreateLinkPanel({
                         void createFile();
                       }}
                     >
-                      Create file link
+                      Create link
                     </button>
                   </div>
                 </>
               )}
             </div>
           ) : null}
-          {created && showCopyLink(kind, { file, password, busy }) ? (
+          {created?.kind === kind &&
+          showCopyLink(kind, { file, password, busy }) ? (
             <ActionSwapCascadeButton
               aria-live="polite"
               className="mt-5 w-full"
@@ -725,15 +769,6 @@ export function CreateLinkPanel({
               }}
             />
           ) : null}
-          {busy ? null : (
-            <button
-              type="button"
-              className="text-muted-foreground hover:text-foreground mt-4 cursor-pointer self-start text-xs underline underline-offset-2"
-              onClick={onViewHistory}
-            >
-              View link history
-            </button>
-          )}
         </div>
       </MorphingView>
     </section>

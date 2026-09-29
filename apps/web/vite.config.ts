@@ -5,6 +5,8 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import viteReact, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
 
+import { apiDevPort } from "../../infra/ports.ts";
+
 const config = defineConfig(({ mode }) => ({
   resolve: { tsconfigPaths: true },
   optimizeDeps: {
@@ -39,18 +41,23 @@ const config = defineConfig(({ mode }) => ({
   ],
   server: {
     port: 3000,
-    proxy:
-      process.env.ALCHEMY_CLOUDFLARE_VITE_INJECTED === "1"
-        ? undefined
-        : {
-            "/auth": {
-              target:
-                process.env.VITE_API_URL ||
+    // Production routes `/auth/*` and `/media/*` on the website's domain to
+    // the Api Worker. Proxying here keeps the session cookie first-party and
+    // link page images same-origin in dev too.
+    proxy: Object.fromEntries(
+      ["/auth", "/media"].map((path) => [
+        path,
+        {
+          target:
+            process.env.ALCHEMY_CLOUDFLARE_VITE_INJECTED === "1"
+              ? `http://localhost:${apiDevPort}`
+              : process.env.VITE_API_URL ||
                 loadEnv(mode, process.cwd(), "VITE_").VITE_API_URL ||
                 "http://localhost:4000",
-              changeOrigin: true,
-            },
-          },
+          changeOrigin: true,
+        },
+      ])
+    ),
   },
 }));
 

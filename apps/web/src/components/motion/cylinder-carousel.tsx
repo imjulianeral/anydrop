@@ -481,8 +481,9 @@ export function CylinderCarousel({
         hoverRef.current = false;
       }}
       className={cn(
-        // clip-path, not overflow: it also clips the GPU-composited balls
-        "relative h-(--stage-height) w-full touch-none outline-none [clip-path:inset(0)]",
+        // clip-path also clips the GPU-composited balls; overflow-clip keeps
+        // balls rolling past the edge out of the page's scrollable area.
+        "relative h-(--stage-height) w-full touch-none overflow-clip outline-none [clip-path:inset(0)]",
         // The stage drives the roll from the press itself, so iOS must not
         // claim the same touch for its callout or a slide drag.
         TOUCH_GESTURE_CLASS,

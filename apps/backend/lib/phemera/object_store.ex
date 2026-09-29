@@ -6,6 +6,10 @@ defmodule Phemera.ObjectStore do
   @presign_ttl_seconds 15 * 60
   @read_length 1_000_000
   @max_single_put_bytes 5 * 1024 * 1024 * 1024 - 5 * 1024 * 1024
+  # Top-level folders local storage holds. The unauthenticated local blob
+  # routes only reach transfers; link designs are written by the server.
+  @local_prefixes ~w(transfers link-designs)
+  @blob_route_prefixes ~w(transfers)
 
   @spec presign_put(String.t(), keyword()) :: map()
   def presign_put(key, options) do
@@ -62,6 +66,28 @@ defmodule Phemera.ObjectStore do
     end
   end
 
+  @doc "Stores a small object from the server, through its own presigned URL."
+  @spec put(String.t(), binary(), String.t()) :: :ok | {:error, term()}
+  def put(key, data, content_type) when is_binary(data) do
+    case r2_config() do
+      {:ok, _config} ->
+        %{url: url} = presign_put(key, content_type: content_type, byte_size: byte_size(data))
+        request = {String.to_charlist(url), [], String.to_charlist(content_type), data}
+
+        case :httpc.request(:put, request, [connect_timeout: 5_000, timeout: 30_000], []) do
+          {:ok, {{_version, status, _reason}, _headers, _body}} when status in 200..299 -> :ok
+          {:ok, {{_version, status, _reason}, _headers, _body}} -> {:error, {:status, status}}
+          {:error, reason} -> {:error, reason}
+        end
+
+      :local ->
+        with {:ok, path} <- local_path(key),
+             :ok <- File.mkdir_p(Path.dirname(path)) do
+          File.write(path, data)
+        end
+    end
+  end
+
   @spec delete(String.t()) :: :ok
   def delete(key) do
     case r2_config() do
@@ -72,7 +98,7 @@ defmodule Phemera.ObjectStore do
 
   @spec write_local(String.t(), Plug.Conn.t()) :: {:ok, Plug.Conn.t()} | {:error, term()}
   def write_local(key, conn) do
-    with {:ok, path} <- local_path(key),
+    with {:ok, path} <- local_path(key, @blob_route_prefixes),
          :ok <- File.mkdir_p(Path.dirname(path)),
          {:ok, file} <- File.open(path, [:write, :binary]) do
       try do
@@ -83,9 +109,9 @@ defmodule Phemera.ObjectStore do
     end
   end
 
-  @spec local_file(String.t()) :: {:ok, String.t()} | {:error, term()}
-  def local_file(key) do
-    with {:ok, path} <- local_path(key),
+  @spec local_file(String.t(), [String.t()]) :: {:ok, String.t()} | {:error, term()}
+  def local_file(key, prefixes \\ @blob_route_prefixes) do
+    with {:ok, path} <- local_path(key, prefixes),
          true <- File.regular?(path) do
       {:ok, path}
     else
@@ -139,11 +165,11 @@ defmodule Phemera.ObjectStore do
     _error -> :ok
   end
 
-  defp local_path(key) do
+  defp local_path(key, prefixes \\ @local_prefixes) do
     segments = String.split(key, "/", trim: false)
     safe_segments = Enum.all?(segments, &safe_segment?/1)
 
-    if safe_segments and List.first(segments) == "transfers" do
+    if safe_segments and List.first(segments) in prefixes do
       root = Application.get_env(:phemera, :storage_path, Path.expand("tmp/storage"))
       path = Path.join([root | segments]) |> Path.expand()
 

@@ -9,6 +9,7 @@ import { useTheme } from "next-themes";
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
+import { useAccountDevices } from "#/components/account-devices.tsx";
 import { useAccountSession } from "#/components/account-session.tsx";
 import { AppDock } from "#/components/app-dock.tsx";
 import type { DockAction } from "#/components/app-dock.tsx";
@@ -22,6 +23,7 @@ import { GroupManageModal } from "#/components/group-manage-modal.tsx";
 import { GroupsPanel } from "#/components/groups-panel.tsx";
 import { LinkDetails } from "#/components/link-details.tsx";
 import { LinkHistoryPanel } from "#/components/link-history-panel.tsx";
+import { LinkPageEditor } from "#/components/link-page-editor.tsx";
 import { BloomMenu } from "#/components/motion/bloom-menu.tsx";
 import { Button } from "#/components/motion/button/base.tsx";
 import { MorphingModal } from "#/components/motion/morphing-modal.tsx";
@@ -46,6 +48,7 @@ import { TeamPanel } from "#/components/team-panel.tsx";
 import { TextComposer } from "#/components/text-composer.tsx";
 import { TransferHistory } from "#/components/transfer-history.tsx";
 import type { DeviceGroup, Peer, ShortLink, Transfer } from "#/lib/api.ts";
+import { attempt } from "#/lib/attempt.ts";
 import {
   defaultCircleFilter,
   groupsFor,
@@ -76,7 +79,8 @@ type SharePanel =
   | "team"
   | "link"
   | "history"
-  | "link-stats";
+  | "link-stats"
+  | "link-page";
 
 /** Which panel Link activity returns to. */
 type StatsOrigin = "history" | "dashboard";
@@ -89,6 +93,7 @@ const panelLabels: Record<SharePanel, string> = {
   link: "Create a link",
   history: "Link history",
   "link-stats": "Link activity",
+  "link-page": "Link page",
 };
 
 const panelClassNames: Record<SharePanel, string> = {
@@ -99,6 +104,7 @@ const panelClassNames: Record<SharePanel, string> = {
   link: "max-h-full max-w-sm overflow-y-auto overscroll-contain",
   history: "max-h-full max-w-md",
   "link-stats": "max-h-full max-w-lg overflow-y-auto overscroll-contain",
+  "link-page": "max-h-full max-w-md overflow-y-auto overscroll-contain",
 };
 
 export function ShareApp({
@@ -111,6 +117,7 @@ export function ShareApp({
   const { token, self, peers, connected } = useAppSession();
   const hasTeam = useHasTeam();
   const { session: account, openAccountMenu } = useAccountSession();
+  const { remove: removeSavedDevice } = useAccountDevices();
   const [savingPeerId, setSavingPeerId] = useState<string | null>(null);
   const selected = findSelectedPeer(peers, peerId, peerName);
   const { resolvedTheme } = useTheme();
@@ -126,7 +133,6 @@ export function ShareApp({
   const [activePanel, setActivePanel] = useState<SharePanel | null>(
     initialPanel ?? null
   );
-  const [createdLink, setCreatedLink] = useState<ShortLink | null>(null);
   const [statsLink, setStatsLink] = useState<ShortLink | null>(null);
   const [statsOrigin, setStatsOrigin] = useState<StatsOrigin>("history");
   const [linkBusy, setLinkBusy] = useState(false);
@@ -208,6 +214,28 @@ export function ShareApp({
     }
     setSavingPeerId(peer.id);
     openPanel("devices");
+  };
+
+  // Saved devices stay "mine" after signing out, but removing needs a session.
+  const removePeer = (peer: Peer) => {
+    if (!account?.user) {
+      openAccountMenu("signin");
+      return;
+    }
+    void attempt(
+      async () => {
+        await removeSavedDevice(peer.id);
+        island.notice({
+          title: "Device removed",
+          description: `${peer.display_name} is no longer saved to your account.`,
+          kind: "success",
+        });
+      },
+      {
+        onError: (caught) =>
+          island.error("Could not remove the device", caught),
+      }
+    );
   };
 
   const openGroupManager = (id: string | null) => {
@@ -318,7 +346,7 @@ export function ShareApp({
             <DeviceBadge self={self} connected={connected} />
           </div>
         </header>
-        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pt-24 sm:px-9 sm:pt-16">
+        <main className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-5 pt-24 sm:px-9 sm:pt-16">
           <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-9 py-8 sm:gap-12">
             <div className="flex flex-col items-center gap-3 text-center">
               <h1 className="text-3xl font-medium tracking-tight sm:text-5xl">
@@ -357,6 +385,7 @@ export function ShareApp({
                 }}
                 onShowItems={() => setShowShared(true)}
                 onSavePeer={savePeer}
+                onRemovePeer={removePeer}
                 onSendGroup={(group) => {
                   setActiveGroupId(group.id);
                   setShowShared(false);
@@ -486,13 +515,11 @@ export function ShareApp({
               groupsLoading={groupsLoading}
               groupsError={groupsError}
               sending={sending}
-              createdLink={createdLink}
               statsLink={statsLink}
               statsOrigin={statsOrigin}
               savingPeerId={savingPeerId}
               token={token}
               onOpenGroupManager={openGroupManager}
-              onCreatedLink={setCreatedLink}
               onStatsLink={setStatsLink}
               onStatsOrigin={setStatsOrigin}
               onLinkBusyChange={setLinkBusy}
@@ -547,6 +574,7 @@ const LINK_PANELS = new Set<SharePanel | null>([
   "link",
   "history",
   "link-stats",
+  "link-page",
 ]);
 
 function isLinkPanel(panel: SharePanel | null) {
@@ -860,13 +888,11 @@ function SharePanelBody({
   groupsLoading,
   groupsError,
   sending,
-  createdLink,
   statsLink,
   statsOrigin,
   savingPeerId,
   token,
   onOpenGroupManager,
-  onCreatedLink,
   onStatsLink,
   onStatsOrigin,
   onLinkBusyChange,
@@ -878,13 +904,11 @@ function SharePanelBody({
   groupsLoading: boolean;
   groupsError: string | null;
   sending: boolean;
-  createdLink: ShortLink | null;
   statsLink: ShortLink | null;
   statsOrigin: StatsOrigin;
   savingPeerId: string | null;
   token: string;
   onOpenGroupManager: (id: string | null) => void;
-  onCreatedLink: Dispatch<SetStateAction<ShortLink | null>>;
   onStatsLink: Dispatch<SetStateAction<ShortLink | null>>;
   onStatsOrigin: (origin: StatsOrigin) => void;
   onLinkBusyChange: (busy: boolean) => void;
@@ -920,20 +944,19 @@ function SharePanelBody({
       {panel === "team" ? <TeamPanel /> : null}
       {panel === "link" ? (
         <CreateLinkPanel
-          created={createdLink}
-          onCreated={onCreatedLink}
           onBusyChange={onLinkBusyChange}
           onClose={onClose}
           onViewHistory={() => onPanelChange("history")}
+          onCustomizePage={() => onPanelChange("link-page")}
         />
+      ) : null}
+      {panel === "link-page" ? (
+        <LinkPageEditor onBack={() => onPanelChange("link")} />
       ) : null}
       {panel === "history" ? (
         <LinkHistoryPanel
           onBack={() => onPanelChange("link")}
           onDeleted={(code) => {
-            onCreatedLink((current) =>
-              current?.code === code ? null : current
-            );
             onStatsLink((current) => (current?.code === code ? null : current));
           }}
           onStats={(link) => openStats(link, "history")}

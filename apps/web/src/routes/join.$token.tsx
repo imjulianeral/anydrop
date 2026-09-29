@@ -217,53 +217,49 @@ function GuestChoices({
   onPasskey: (step: Step) => void;
 }) {
   const passkeysSupported = browserSupportsWebAuthn();
+  // One set of buttons at a time; the link below swaps sign-up for sign-in.
+  const [mode, setMode] = useState<"sign_up" | "sign_in">("sign_up");
+  const signUp = mode === "sign_up";
+
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm font-medium">Create your account to join</p>
+      <p className="text-sm font-medium">
+        {signUp ? "Create your account to join" : "Sign in to join"}
+      </p>
       {googleEnabled ? (
         <Button
           className="w-full"
           disabled={busy}
-          onClick={() => onGoogle("sign_up")}
+          onClick={() => onGoogle(mode)}
         >
           <GoogleIcon />
-          Sign up with Google
+          {signUp ? "Sign up with Google" : "Sign in with Google"}
         </Button>
       ) : null}
       <Button
         variant="outline"
         className="w-full"
         disabled={busy || !passkeysSupported}
-        onClick={() => onPasskey("signup")}
+        onClick={() => onPasskey(signUp ? "signup" : "signin")}
       >
-        <UserPlus aria-hidden="true" className="size-4" />
-        Create with a passkey
-      </Button>
-      <p className="text-muted-foreground pt-2 text-xs">
-        Already have an account?
-      </p>
-      <div className="flex gap-2">
-        {googleEnabled ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => onGoogle("sign_in")}
-          >
-            <GoogleIcon />
-            Sign in with Google
-          </Button>
-        ) : null}
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={busy || !passkeysSupported}
-          onClick={() => onPasskey("signin")}
-        >
+        {signUp ? (
+          <UserPlus aria-hidden="true" className="size-4" />
+        ) : (
           <Fingerprint aria-hidden="true" className="size-4" />
-          Sign in with a passkey
-        </Button>
-      </div>
+        )}
+        {signUp ? "Create with a passkey" : "Sign in with a passkey"}
+      </Button>
+      <p className="text-muted-foreground pt-2 text-center text-xs">
+        {signUp ? "Already have an account?" : "New to Phemera?"}{" "}
+        <button
+          type="button"
+          className="text-foreground cursor-pointer rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={busy}
+          onClick={() => setMode(signUp ? "sign_in" : "sign_up")}
+        >
+          {signUp ? "Sign in" : "Create an account"}
+        </button>
+      </p>
     </div>
   );
 }

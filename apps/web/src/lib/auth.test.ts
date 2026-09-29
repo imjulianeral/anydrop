@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
   addPasskey,
+  AUTH_RETRY_DELAYS_MS,
   AuthError,
   authRequest,
   isReauthRequired,
@@ -197,19 +198,46 @@ describe("authentication", () => {
     await expect(signalAccount("phemera.test", user)).resolves.toBeDefined();
   });
 
-  test("surfaces backend errors and non-JSON proxy failures", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(
-          Response.json({ error: "Sign in again" }, { status: 403 })
-        )
-        .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }))
-    );
+  test("surfaces backend errors and names outages instead of failing sign-in", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ error: "Sign in again" }, { status: 403 })
+      )
+      .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
     await expect(authRequest("logout", "csrf")).rejects.toThrow(
       "Sign in again"
     );
-    await expect(authRequest("session")).rejects.toThrow("Sign-in failed");
+    // A passkey step is never replayed: the backend may have used it up.
+    await expect(
+      authRequest("passkeys/authentication", "csrf", {})
+    ).rejects.toThrow("temporarily unavailable");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("retries sign-out and reads while the backend restarts", async () => {
+    // oxlint-disable-next-line unicorn/no-useless-undefined -- Removes Temporal for this test.
+    vi.stubGlobal("Temporal", undefined);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const signedOut = authRequest("logout", "csrf");
+    await vi.runAllTimersAsync();
+    await expect(signedOut).resolves.toStrictEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    fetchMock.mockReset();
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    await Promise.all([
+      expect(authRequest("session")).rejects.toThrow("Couldn't reach Phemera"),
+      vi.runAllTimersAsync(),
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(AUTH_RETRY_DELAYS_MS.length + 1);
+    vi.useRealTimers();
   });
 });

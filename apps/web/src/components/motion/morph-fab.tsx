@@ -21,7 +21,7 @@ import { createPortal } from "react-dom";
 
 import { EASE_IN_OUT } from "#/lib/ease.ts";
 import { gooBridge } from "#/lib/goo-bridge.ts";
-import { radialSlots, topSlot } from "#/lib/radial-slots.ts";
+import { actionSlots } from "#/lib/radial-slots.ts";
 
 export interface MorphFabAction {
   id: string;
@@ -140,21 +140,11 @@ export function MorphFab({
   if (!anchor) {
     return null;
   }
-  const lowerSlots = radialSlots(
+  const slots = actionSlots(
     anchor,
-    actions.filter((action) => action.position !== "top").length,
+    actions.map((action) => action.position ?? "below"),
     ACTION_SIZE
   );
-  const slots: (typeof lowerSlots)[number][] = [];
-  let lowerIndex = 0;
-  for (const action of actions) {
-    if (action.position === "top") {
-      slots.push(topSlot(anchor, ACTION_SIZE));
-    } else {
-      slots.push(lowerSlots[lowerIndex]);
-      lowerIndex += 1;
-    }
-  }
 
   // Clip the SVG bridges at the viewport edge so they cannot add page scrollbars.
   return createPortal(

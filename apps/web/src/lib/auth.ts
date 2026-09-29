@@ -64,6 +64,44 @@ export class AuthError extends Error {
   }
 }
 
+const UNREACHABLE =
+  "Couldn't reach Phemera. Check your connection and try again.";
+const UNAVAILABLE =
+  "Phemera is temporarily unavailable. Try again in a moment.";
+const FAILED = "Something went wrong. Please try again.";
+
+// The proxy's answers while the backend restarts or is out of reach.
+const TRANSIENT_STATUSES = new Set([502, 503, 504]);
+
+/** Waits between retries of a request that is safe to repeat. */
+export const AUTH_RETRY_DELAYS_MS = [300, 1000, 2500] as const;
+
+// Beyond reads, only requests whose repeat changes nothing: signing out twice
+// still leaves the browser signed out.
+const REPEATABLE_PATHS = new Set(["logout"]);
+
+const wait = (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/** `null` when the request never got a response. */
+async function fetchWithRetry(
+  url: string,
+  init: RequestInit,
+  delays: readonly number[]
+): Promise<Response | null> {
+  const response = await fetch(url, init).catch(() => null);
+  const transient =
+    response === null || TRANSIENT_STATUSES.has(response.status);
+  const [delay, ...rest] = delays;
+  if (!transient || delay === undefined) {
+    return response;
+  }
+  await wait(delay);
+  return fetchWithRetry(url, init, rest);
+}
+
 export async function authRequest<T>(
   path: string,
   csrfToken?: string,
@@ -71,22 +109,63 @@ export async function authRequest<T>(
   method = "POST",
   headers: Record<string, string> = {}
 ): Promise<T> {
-  const response = await fetch(`/auth/${path}`, {
-    method: csrfToken ? method : "GET",
-    credentials: "same-origin",
-    headers: csrfToken
-      ? {
-          ...headers,
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrfToken,
-        }
-      : headers,
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  const effectiveMethod = csrfToken ? method : "GET";
+  const repeatable = effectiveMethod === "GET" || REPEATABLE_PATHS.has(path);
+  const response = await fetchWithRetry(
+    `/auth/${path}`,
+    {
+      method: effectiveMethod,
+      credentials: "same-origin",
+      headers: csrfToken
+        ? {
+            ...headers,
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrfToken,
+          }
+        : headers,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    },
+    repeatable ? AUTH_RETRY_DELAYS_MS : []
+  );
+  return readAuthResponse<T>(response);
+}
+
+/**
+ * Sends a file as the raw request body. Uploading the same file again stores
+ * the same thing, so dropped connections are retried like reads.
+ */
+export async function authUpload<T>(
+  path: string,
+  csrfToken: string,
+  file: Blob
+): Promise<T> {
+  const response = await fetchWithRetry(
+    `/auth/${path}`,
+    {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": file.type || "application/octet-stream",
+        "X-CSRF-Token": csrfToken,
+      },
+      body: file,
+    },
+    AUTH_RETRY_DELAYS_MS
+  );
+  return readAuthResponse<T>(response);
+}
+
+async function readAuthResponse<T>(response: Response | null): Promise<T> {
+  if (response === null) {
+    throw new AuthError(UNREACHABLE, "network");
+  }
   if (!response.ok) {
     const error = await response.json().catch(() => null);
+    const fallback = TRANSIENT_STATUSES.has(response.status)
+      ? UNAVAILABLE
+      : FAILED;
     throw new AuthError(
-      error?.error ?? "Sign-in failed. Please try again.",
+      error?.error ?? fallback,
       error?.code ?? null,
       error?.credential_id ?? null
     );

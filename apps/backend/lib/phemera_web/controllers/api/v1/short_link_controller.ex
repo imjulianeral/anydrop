@@ -1,6 +1,7 @@
 defmodule PhemeraWeb.Api.V1.ShortLinkController do
   use PhemeraWeb, :controller
 
+  alias Phemera.LinkDesigns
   alias Phemera.Sharing
 
   def index(conn, _params) do
@@ -55,7 +56,7 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
   def show(conn, %{"id" => code}) do
     case Sharing.get_live_short_link(code) do
       %Sharing.ShortLink{password_verifier: verifier} = link when is_binary(verifier) ->
-        json(conn, %{short_link: Sharing.short_link_json(link, reveal: false)})
+        json(conn, %{short_link: public_json(link, reveal: false)})
 
       nil ->
         ControllerHelpers.error(conn, :not_found, "not found")
@@ -66,7 +67,7 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
             ControllerHelpers.error(conn, :not_found, "not found")
 
           {:ok, link} ->
-            json(conn, %{short_link: Sharing.short_link_json(link)})
+            json(conn, %{short_link: public_json(link)})
         end
     end
   end
@@ -76,7 +77,7 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
 
     case Sharing.unlock_short_link(code, password) do
       {:ok, link} ->
-        json(conn, %{short_link: Sharing.short_link_json(link)})
+        json(conn, %{short_link: public_json(link)})
 
       {:error, :not_found} ->
         ControllerHelpers.error(conn, :not_found, "not found")
@@ -107,6 +108,15 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
           ControllerHelpers.error(conn, :unauthorized, "password required")
         end
     end
+  end
+
+  # What a recipient sees, dressed in the sender's page design when there is one.
+  defp public_json(link, opts \\ []) do
+    design = LinkDesigns.for_device_id(link.device_id)
+
+    link
+    |> Sharing.short_link_json(opts)
+    |> Map.put(:design, design && LinkDesigns.json(design))
   end
 
   defp redirect_to_object(conn, url) do

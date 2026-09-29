@@ -3,6 +3,7 @@ import type { DeviceKind } from "#/lib/device.ts";
 
 import type { ContentSignals } from "./content-signals.ts";
 import type { ExpirationOptions } from "./expiration-options.ts";
+import type { LinkDesign } from "./link-design.ts";
 import { toBase64Url } from "./secret-format.ts";
 import type { Secret } from "./secret-format.ts";
 
@@ -253,6 +254,8 @@ export interface ShortLink {
   download_count: number;
   expires_at: string;
   created_at: string;
+  /** The sender's page design; absent or null keeps the default look. */
+  design?: LinkDesign | null;
 }
 
 export interface LinkStat {

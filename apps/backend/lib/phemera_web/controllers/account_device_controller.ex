@@ -80,6 +80,9 @@ defmodule PhemeraWeb.AccountDeviceController do
   defp message(:other_account),
     do: {:conflict, "This device is saved to another account. Its owner has to remove it first."}
 
+  defp message(:save_current_first),
+    do: {:forbidden, "Save this device to your account first, then you can save other devices."}
+
   defp message(:already_mine), do: {:conflict, "That device is already saved to your account."}
 
   defp message(:already_pending),

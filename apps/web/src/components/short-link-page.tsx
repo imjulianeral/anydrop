@@ -1,11 +1,11 @@
 import { getRouteApi } from "@tanstack/react-router";
 import { useScroll } from "motion/react";
-import { useTheme } from "next-themes";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { CopyMessageButton } from "#/components/copy-message-button.tsx";
 import { ExpiryCountdown } from "#/components/expiry-countdown.tsx";
+import { LinkBrandPanel } from "#/components/link-brand-panel.tsx";
 import {
   MagneticButton,
   MagneticButtonLink,
@@ -14,8 +14,7 @@ import { Input } from "#/components/motion/input.tsx";
 import { Loader } from "#/components/motion/loader.tsx";
 import { Magnetic } from "#/components/motion/magnetic.tsx";
 import { ScrollProgress } from "#/components/motion/scroll-progress.tsx";
-import { ShaderBackground } from "#/components/motion/shader-background.tsx";
-import { ArrowUpRight, Download, Send } from "#/components/rune-icons.tsx";
+import { ArrowUpRight, Download } from "#/components/rune-icons.tsx";
 import { SecretContent } from "#/components/secret-content.tsx";
 import { ThemeSwitch } from "#/components/theme-switch.tsx";
 import {
@@ -30,6 +29,7 @@ import { resolveAssetUrl, unlockShortLink } from "#/lib/api.ts";
 import type { ShortLink } from "#/lib/api.ts";
 import { attempt } from "#/lib/attempt.ts";
 import { noteBrowserDownload } from "#/lib/file-transfers.ts";
+import type { LinkDesign } from "#/lib/link-design.ts";
 import { displayFilename, formatBytes } from "#/lib/media.ts";
 import { cn } from "#/lib/utils.ts";
 
@@ -78,7 +78,7 @@ export function ShortLinkPage() {
 
   if (drop.password_protected && !opened) {
     return (
-      <PageShell>
+      <PageShell design={drop.design}>
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
@@ -134,7 +134,7 @@ export function ShortLinkPage() {
 
   if (drop.kind === "url") {
     return (
-      <PageShell>
+      <PageShell design={drop.design}>
         <output
           aria-live="polite"
           className="flex min-h-64 items-center justify-center"
@@ -147,7 +147,7 @@ export function ShortLinkPage() {
 
   if (drop.secret) {
     return (
-      <PageShell>
+      <PageShell design={drop.design}>
         <div className="flex h-full flex-col justify-center gap-6 overflow-y-auto">
           <h1 className="text-3xl font-semibold tracking-tight">
             A Secret for you.
@@ -164,7 +164,7 @@ export function ShortLinkPage() {
 
   if (drop.kind === "text") {
     return (
-      <PageShell layout="split">
+      <PageShell design={drop.design} layout="split">
         <SharedMessage
           body={drop.body ?? ""}
           createdAt={drop.created_at}
@@ -175,7 +175,7 @@ export function ShortLinkPage() {
   }
 
   return (
-    <PageShell layout="split">
+    <PageShell design={drop.design} layout="split">
       <div className="short-link-body flex h-full min-h-0 flex-col gap-3 md:gap-4">
         <div className="flex shrink-0 flex-col gap-1.5 md:gap-2">
           <p className="text-muted-foreground text-xs font-medium tracking-widest uppercase">
@@ -349,13 +349,13 @@ type PageShellLayout = "default" | "split";
 
 function PageShell({
   children,
+  design,
   layout = "default",
 }: {
   children: ReactNode;
+  design: LinkDesign | null | undefined;
   layout?: PageShellLayout;
 }) {
-  const { resolvedTheme } = useTheme();
-  const isLight = resolvedTheme === "light";
   const isSplit = layout === "split";
 
   return (
@@ -367,48 +367,7 @@ function PageShell({
           : "grid-rows-[auto_minmax(0,1fr)]"
       )}
     >
-      <aside
-        className={cn(
-          "bg-muted relative isolate flex min-h-0 flex-col justify-between overflow-hidden px-6 py-4 md:h-full md:p-10 lg:p-14",
-          isSplit ? "h-full" : "h-[clamp(4rem,13dvh,7rem)]"
-        )}
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10"
-        >
-          <ShaderBackground
-            className="absolute inset-0"
-            colorBack={isLight ? "#ffffff" : "#0a0a0a"}
-            colorFront={isLight ? "#0a0a0a" : "#ffffff"}
-            colorMid="#47a6ff"
-            speed={0.4}
-            variant="neuro-noise"
-          />
-          <div className="from-background/80 absolute inset-0 bg-linear-to-b via-transparent to-transparent" />
-          <div className="from-background via-background/10 absolute inset-0 bg-linear-to-t to-transparent" />
-        </div>
-        <a
-          className="flex w-fit items-center gap-2.5 rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4"
-          href="/"
-        >
-          <Send aria-hidden="true" className="size-5" />
-          Phemera
-        </a>
-        <div
-          className={cn(
-            "flex flex-col gap-3 md:gap-5 md:pb-6",
-            isSplit ? "max-md:gap-2" : "max-md:hidden"
-          )}
-        >
-          <p className="leading-display max-w-sm text-2xl font-medium tracking-tight text-balance md:text-5xl lg:text-6xl">
-            Made to be shared.
-          </p>
-          <p className="text-muted-foreground hidden max-w-xs text-sm leading-relaxed md:block">
-            A simple way to send something from your world to someone else’s.
-          </p>
-        </div>
-      </aside>
+      <LinkBrandPanel design={design} split={isSplit} />
       <div className="flex min-h-0 min-w-0 flex-col">
         <header className="absolute top-4 right-6 z-10 md:right-10 lg:right-14">
           <ThemeSwitch />

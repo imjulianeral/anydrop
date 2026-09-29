@@ -49,10 +49,13 @@ defmodule Phemera.DeviceOwnership do
 
   @doc """
   Asks a nearby, unsaved device to join the account. The target has to accept
-  on its own screen; until then nothing changes.
+  on its own screen; until then nothing changes. Only a device already saved to
+  the account can ask: saved devices reach each other through their owner, so
+  one sent from an unsaved device would never show up as the person's own.
   """
   def request_claim(user, requester, target_id, name) do
-    with {:ok, name} <- normalize_name(name),
+    with :ok <- ensure_saved(user, requester),
+         {:ok, name} <- normalize_name(name),
          %Device{} = target <- Accounts.nearby_peer(requester, target_id) || {:error, :not_found} do
       Repo.transaction(fn ->
         target = lock_device(target.id)
@@ -230,6 +233,10 @@ defmodule Phemera.DeviceOwnership do
 
   # Claim and ownership timestamps are stored with microsecond precision.
   defp now, do: %{Time.now() | microsecond: {0, 6}}
+
+  defp ensure_saved(user, device) do
+    if status(user, device) == :mine, do: :ok, else: {:error, :save_current_first}
+  end
 
   defp lock_device(id) do
     Repo.one(from d in Device, where: d.id == ^id, lock: "FOR UPDATE") ||

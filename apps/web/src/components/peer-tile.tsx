@@ -1,4 +1,4 @@
-import { BookmarkPlus } from "lucide-react";
+import { BookmarkMinus, BookmarkPlus } from "lucide-react";
 import { useInView } from "motion/react";
 import { useId, useRef } from "react";
 
@@ -20,6 +20,7 @@ export function PeerTile({
   onOpenChange,
   onShowItems,
   onSave,
+  onRemove,
   onCenter,
 }: {
   peer: Peer;
@@ -32,6 +33,8 @@ export function PeerTile({
   onShowItems: () => void;
   /** Present for devices nobody has saved yet. */
   onSave?: (peer: Peer) => void;
+  /** Present for devices saved to this account. */
+  onRemove?: (peer: Peer) => void;
   onCenter: () => void;
 }) {
   const tileRef = useRef<HTMLDivElement>(null);
@@ -104,6 +107,17 @@ export function PeerTile({
                     onCenter();
                     onSave(peer);
                   },
+                },
+              ]
+            : []),
+          ...(onRemove
+            ? [
+                {
+                  id: "remove",
+                  label: "Remove",
+                  icon: <BookmarkMinus className="size-5" />,
+                  position: "top" as const,
+                  onSelect: () => onRemove(peer),
                 },
               ]
             : []),

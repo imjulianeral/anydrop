@@ -208,6 +208,8 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
           const device = payload.device as Peer;
           setSelf((current) => (current ? { ...current, ...device } : current));
           rememberDevice(device, token);
+          // Saving or removing this device changes which peers are ours.
+          refresh();
         }
         if (type === "peers_changed") {
           refresh();

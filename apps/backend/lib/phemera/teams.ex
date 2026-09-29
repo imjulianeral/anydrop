@@ -234,7 +234,10 @@ defmodule Phemera.Teams do
   def delete(user) do
     with {:ok, team} <- owned_team(user) do
       devices = team_device_ids(team.id)
+      # The design row cascades with the team; its images live in the bucket.
+      images = Phemera.LinkDesigns.object_keys(team_id: team.id)
       Repo.delete!(team)
+      Phemera.LinkDesigns.delete_objects(images)
       notify(devices)
       :ok
     end

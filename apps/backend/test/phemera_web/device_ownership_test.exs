@@ -103,6 +103,22 @@ defmodule PhemeraWeb.DeviceOwnershipTest do
     assert Repo.get!(Device, friend.id).user_id == other.id
   end
 
+  test "only a device saved to the account can ask to save another" do
+    owner = user("Owner")
+    {owner_token, _laptop} = device("Laptop", "home")
+    {_token, target} = device("Phone", "home")
+    browser = account(owner)
+    request = %{device_id: target.id, name: "Phone"}
+
+    assert account_request(browser, :post, "/auth/devices/claims", owner_token, request)
+           |> json_response(403)
+
+    account_request(browser, :post, "/auth/devices/current", owner_token) |> json_response(200)
+
+    assert account_request(browser, :post, "/auth/devices/claims", owner_token, request)
+           |> json_response(201)
+  end
+
   test "signing in recognises saved devices without claiming unsaved ones" do
     owner = user("Owner")
     other = user("Other")

@@ -48,6 +48,8 @@ export function DevicesPanel({
     useAccountDevices();
   const nearby = claimablePeers(peers);
   const otherDevices = devices.filter((device) => device.id !== self.id);
+  // Only a saved device can save others (unknown while loading, so not yet).
+  const saveThisFirst = signedIn && current !== null && current !== "mine";
 
   return (
     <section
@@ -77,6 +79,13 @@ export function DevicesPanel({
       </PanelSection>
 
       <PanelSection title="Nearby devices">
+        {saveThisFirst ? (
+          <p className="bg-muted text-muted-foreground rounded-xl px-3 py-2 text-xs leading-relaxed">
+            {current === "other_account"
+              ? "This device is saved to another account, so it can’t save devices to yours. Open Phemera on one of your saved devices instead."
+              : "Save this device first. Only a saved device can add your other devices to your account."}
+          </p>
+        ) : null}
         {nearby.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             No unsaved devices on this network. Open Phemera on the device you
@@ -89,6 +98,7 @@ export function DevicesPanel({
                 key={peer.id}
                 peer={peer}
                 startSaving={peer.id === savingPeerId}
+                blocked={saveThisFirst}
                 pending={outgoing.find((claim) => claim.target.id === peer.id)}
               />
             ))}
@@ -235,6 +245,10 @@ function ThisDevice() {
         disabled={busy}
         autoComplete="off"
       />
+      <p className="text-muted-foreground text-xs leading-relaxed">
+        Start here: once this device is saved, it can add your other devices and
+        reach them from any network.
+      </p>
       {signedIn ? (
         <StatefulButton
           type="submit"
@@ -254,10 +268,13 @@ function ThisDevice() {
 function NearbyDevice({
   peer,
   startSaving,
+  blocked,
   pending,
 }: {
   peer: Peer;
   startSaving: boolean;
+  /** This device isn't saved yet, so it can't ask to save others. */
+  blocked: boolean;
   pending: DeviceClaim | undefined;
 }) {
   const { signedIn, askToSave, cancelRequest } = useAccountDevices();
@@ -299,7 +316,7 @@ function NearbyDevice({
     );
   }
 
-  if (name !== null) {
+  if (name !== null && !blocked) {
     const trimmed = name.trim();
     return (
       <li>
@@ -357,21 +374,58 @@ function NearbyDevice({
       peer={peer}
       detail="On this network"
       action={
-        signedIn ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setName(peer.display_name)}
-          >
-            Save
-          </Button>
-        ) : (
-          <LockedButton variant="outline" size="sm">
-            Save
-          </LockedButton>
-        )
+        <NearbySaveButton
+          peer={peer}
+          signedIn={signedIn}
+          blocked={blocked}
+          onSave={() => setName(peer.display_name)}
+        />
       }
     />
+  );
+}
+
+function NearbySaveButton({
+  peer,
+  signedIn,
+  blocked,
+  onSave,
+}: {
+  peer: Peer;
+  signedIn: boolean;
+  blocked: boolean;
+  onSave: () => void;
+}) {
+  if (!signedIn) {
+    return (
+      <LockedButton variant="outline" size="sm">
+        Save
+      </LockedButton>
+    );
+  }
+  if (blocked) {
+    return (
+      <Tooltip
+        content="Save this device first"
+        side="top"
+        wrapperClassName="w-fit"
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          aria-disabled="true"
+          aria-label={`Save ${peer.display_name} (save this device first)`}
+          className="cursor-not-allowed opacity-50"
+        >
+          Save
+        </Button>
+      </Tooltip>
+    );
+  }
+  return (
+    <Button variant="outline" size="sm" onClick={onSave}>
+      Save
+    </Button>
   );
 }
 

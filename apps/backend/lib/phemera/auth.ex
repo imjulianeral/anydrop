@@ -214,7 +214,16 @@ defmodule Phemera.Auth do
   end
 
   @doc "Deletes the account with its identities, passkeys and sessions."
-  def delete_user(user), do: Repo.delete(user)
+  # Deleting the owner cascades to their team and its link page design, whose
+  # images live in the files bucket rather than the database.
+  def delete_user(user) do
+    images = Phemera.LinkDesigns.object_keys(owner_id: user.id)
+
+    with {:ok, user} <- Repo.delete(user) do
+      Phemera.LinkDesigns.delete_objects(images)
+      {:ok, user}
+    end
+  end
 
   # Sessions and challenges
 

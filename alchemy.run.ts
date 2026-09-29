@@ -35,18 +35,11 @@ export default Alchemy.Stack(
     const api = yield* Api;
     const files = yield* Files;
     const website = yield* Cloudflare.Website.Vite("Website", {
-      assets: {
-        notFoundHandling: "single-page-application",
-        // Vite's module-runner WebSocket must bypass the SPA fallback.
-        runWorkerFirst: dev ? true : ["/auth/*"],
-      },
+      assets: { notFoundHandling: "single-page-application" },
       dev: { port: websitePort },
+      // `/auth/*` on this domain is routed to the Api Worker (infra/Api.ts).
       domain: { name: websiteDomain, redirects: [`www.${websiteDomain}`] },
-      env: {
-        API_URL: api.url.as<string>(),
-        VITE_API_URL: api.url.as<string>(),
-      },
-      main: "auth-worker.ts",
+      env: { VITE_API_URL: api.url.as<string>() },
       rootDir: webDir,
     });
 

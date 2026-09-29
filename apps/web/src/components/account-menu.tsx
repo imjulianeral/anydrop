@@ -90,7 +90,9 @@ function takeRememberedView(): View | null {
 }
 
 const describeError = (error: unknown) =>
-  error instanceof Error ? error.message : "Sign-in failed. Please try again.";
+  error instanceof Error
+    ? error.message
+    : "Something went wrong. Please try again.";
 
 /** Google and passkey options for one guest tab. */
 function GuestOptions({

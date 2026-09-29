@@ -17,6 +17,7 @@ export function PeerCarousel({
   onSend,
   onShowItems,
   onSavePeer,
+  onRemovePeer,
   onSendGroup,
   onShowGroupItems,
   onManageGroup,
@@ -30,6 +31,7 @@ export function PeerCarousel({
   onSend: () => void;
   onShowItems: () => void;
   onSavePeer: (peer: Peer) => void;
+  onRemovePeer: (peer: Peer) => void;
   onSendGroup: (group: DeviceGroup) => void;
   onShowGroupItems: (group: DeviceGroup) => void;
   onManageGroup: (group: DeviceGroup) => void;
@@ -62,7 +64,9 @@ export function PeerCarousel({
     <section
       ref={containerRef}
       aria-label="Available devices and groups"
-      className="flex w-full max-w-5xl flex-col items-center gap-2"
+      // On phones the stage spans the page's px-5 gutters, so balls roll off
+      // the screen edge instead of being cut 20px inside it.
+      className="flex w-[calc(100%+2.5rem)] max-w-5xl flex-col items-center gap-2 sm:w-full"
     >
       <CylinderCarousel
         ref={carouselRef}
@@ -102,6 +106,7 @@ export function PeerCarousel({
             onSend={onSend}
             onShowItems={onShowItems}
             onSave={isClaimable(peer) ? onSavePeer : undefined}
+            onRemove={peer.relation === "mine" ? onRemovePeer : undefined}
             open={openItemKey === `peer:${peer.id}`}
             onOpenChange={(next) =>
               setOpenItemKey(next ? `peer:${peer.id}` : null)

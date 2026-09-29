@@ -40,6 +40,12 @@ defmodule PhemeraWeb.Router do
 
     get "/dashboard", DashboardController, :show
 
+    get "/link_design", LinkDesignController, :show
+    put "/link_design", LinkDesignController, :update
+    delete "/link_design", LinkDesignController, :delete
+    put "/link_design/:slot", LinkDesignController, :put_image
+    delete "/link_design/:slot", LinkDesignController, :delete_image
+
     get "/team", TeamController, :show
     post "/team", TeamController, :create
     patch "/team", TeamController, :update
@@ -63,6 +69,9 @@ defmodule PhemeraWeb.Router do
 
   get "/up", PhemeraWeb.HealthController, :show
   get "/s/:code", PhemeraWeb.ShortLinkController, :show
+  # Link page images. The Api Worker answers these from the files bucket; this
+  # route only serves a backend running on its own.
+  get "/media/*path", PhemeraWeb.LinkDesignMediaController, :show
   get "/api/v1/short_links/:id/download", PhemeraWeb.Api.V1.ShortLinkController, :download
   get "/api/v1/transfers/:id/download", PhemeraWeb.Api.V1.TransferController, :download
   get "/cable", PhemeraWeb.CablePlug, []

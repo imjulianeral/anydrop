@@ -30,6 +30,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { Tooltip } from "#/components/motion/tooltip.tsx";
@@ -83,11 +84,34 @@ export interface AttachmentUploadProps {
   title?: string;
   description?: string;
   attachmentsLabel?: string;
+  /**
+   * `slim` lays the dropzone out as one short row, and hides it once the file
+   * limit is reached so only the attachment rows remain.
+   */
+  density?: "default" | "slim";
   className?: string;
   classNames?: AttachmentUploadClassNames;
 }
 
 const ITEM_TRANSITION = { duration: 0.2, ease: EASE_OUT } as const;
+
+// A full slim uploader hides its dropzone, so its rows start at the top.
+const DENSITY_LAYOUT = {
+  default: {
+    dropzone:
+      "min-h-52 flex-col items-center justify-center rounded-[2rem] p-2 text-center",
+    border: "inset-2 rounded-[1.5rem]",
+    text: "items-center",
+    list: "mt-8",
+  },
+  slim: {
+    dropzone:
+      "min-h-16 flex-row items-center justify-start gap-3 rounded-2xl px-4 py-3 text-left",
+    border: "inset-0 rounded-2xl",
+    text: "items-start",
+    list: "mt-3",
+  },
+} as const;
 const DEFAULT_MAX_FILE_SIZE = 500 * 1024 * 1024;
 const UPLOAD_PROGRESS_MS = 900;
 const UPLOAD_COMPLETE_HOLD_MS = 1000;
@@ -766,9 +790,11 @@ function AttachmentRow({
 function DropzoneIcon({
   dragging,
   reduce,
+  slim,
 }: {
   dragging: boolean;
   reduce: boolean;
+  slim: boolean;
 }) {
   return (
     <motion.span
@@ -782,10 +808,106 @@ function DropzoneIcon({
             }
       }
       transition={ITEM_TRANSITION}
-      className="bg-muted text-foreground group-hover:bg-muted/80 group-data-[dragging=true]:bg-foreground group-data-[dragging=true]:text-background mb-3 grid size-11 place-items-center rounded-2xl transition-colors duration-200"
+      className={cn(
+        "bg-muted text-foreground group-hover:bg-muted/80 group-data-[dragging=true]:bg-foreground group-data-[dragging=true]:text-background grid shrink-0 place-items-center transition-colors duration-200",
+        slim ? "size-9 rounded-xl" : "mb-3 size-11 rounded-2xl"
+      )}
     >
       <Upload className="size-[18px]" />
     </motion.span>
+  );
+}
+
+/** The dashed drop target; owns the drag-over state. */
+function Dropzone({
+  blocked,
+  reduce,
+  density,
+  className,
+  onBrowse,
+  onFiles,
+  children,
+}: {
+  blocked: boolean;
+  reduce: boolean;
+  density: "default" | "slim";
+  className?: string;
+  onBrowse: () => void;
+  onFiles: (files: File[]) => void;
+  children: ReactNode;
+}) {
+  const layout = DENSITY_LAYOUT[density];
+  const dragDepthRef = useRef(0);
+  const [dragging, setDragging] = useState(false);
+
+  return (
+    <motion.button
+      type="button"
+      disabled={blocked}
+      data-dragging={dragging}
+      animate={reduce ? undefined : { scale: dragging ? 1.006 : 1 }}
+      whileTap={reduce ? undefined : { scale: 0.995 }}
+      transition={SPRING_PRESS}
+      onClick={onBrowse}
+      onDragEnter={(event) => {
+        if (blocked) {
+          return;
+        }
+        event.preventDefault();
+        dragDepthRef.current += 1;
+        setDragging(true);
+      }}
+      onDragOver={(event) => {
+        if (blocked) {
+          return;
+        }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (blocked) {
+          return;
+        }
+        event.preventDefault();
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0) {
+          setDragging(false);
+        }
+      }}
+      onDrop={(event) => {
+        if (blocked) {
+          return;
+        }
+        event.preventDefault();
+        dragDepthRef.current = 0;
+        setDragging(false);
+        onFiles([...event.dataTransfer.files]);
+      }}
+      className={cn(
+        "group relative isolate flex w-full max-w-full min-w-0 overflow-hidden outline-none",
+        layout.dropzone,
+        "focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-2 focus-visible:ring-offset-2",
+        "disabled:pointer-events-none disabled:opacity-55",
+        className
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "border-muted-foreground/25 group-hover:border-muted-foreground/45 group-data-[dragging=true]:border-foreground/65 group-data-[dragging=true]:bg-muted/20 absolute -z-10 border border-dashed transition-[border-color,background-color] duration-200",
+          layout.border
+        )}
+      />
+      <DropzoneIcon
+        dragging={dragging}
+        reduce={reduce}
+        slim={density === "slim"}
+      />
+      <span className={cn("flex min-w-0 flex-col", layout.text)}>
+        {children}
+      </span>
+    </motion.button>
   );
 }
 
@@ -846,16 +968,16 @@ export function AttachmentUpload({
   title = "Drag and drop or browse files",
   description,
   attachmentsLabel = "Attachments",
+  density = "default",
   className,
   classNames,
 }: AttachmentUploadProps) {
+  const slim = density === "slim";
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const dragDepthRef = useRef(0);
   const ownedUrlsRef = useRef(new Set<string>());
   const lifecycleTimersRef = useRef(new Set<ReturnType<typeof setTimeout>>());
   const reduce = useReducedMotion() ?? false;
-  const [dragging, setDragging] = useState(false);
   const [previewItem, setPreviewItem] = useState<AttachmentUploadItem | null>(
     null
   );
@@ -903,6 +1025,7 @@ export function AttachmentUpload({
   );
 
   const maxReached = items.length >= maxFiles;
+  const hideDropzone = slim && maxReached;
   const blocked = disabled || maxReached;
   const scheduleLifecycle = useCallback((task: () => void, delay: number) => {
     const timer = setTimeout(() => {
@@ -1057,10 +1180,6 @@ export function AttachmentUpload({
     [finalizeRemove, reduce, removingIds, scheduleLifecycle]
   );
 
-  const resetDrag = useCallback(() => {
-    dragDepthRef.current = 0;
-    setDragging(false);
-  }, []);
   const closePreview = useCallback(() => setPreviewItem(null), []);
 
   // Close the preview in the same render when its item goes away.
@@ -1092,73 +1211,32 @@ export function AttachmentUpload({
           }}
         />
 
-        <motion.button
-          type="button"
-          disabled={blocked}
-          data-dragging={dragging}
-          animate={reduce ? undefined : { scale: dragging ? 1.006 : 1 }}
-          whileTap={reduce ? undefined : { scale: 0.995 }}
-          transition={SPRING_PRESS}
-          onClick={() => inputRef.current?.click()}
-          onDragEnter={(event) => {
-            if (blocked) {
-              return;
-            }
-            event.preventDefault();
-            dragDepthRef.current += 1;
-            setDragging(true);
-          }}
-          onDragOver={(event) => {
-            if (blocked) {
-              return;
-            }
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "copy";
-            setDragging(true);
-          }}
-          onDragLeave={(event) => {
-            if (blocked) {
-              return;
-            }
-            event.preventDefault();
-            dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
-            if (dragDepthRef.current === 0) {
-              setDragging(false);
-            }
-          }}
-          onDrop={(event) => {
-            if (blocked) {
-              return;
-            }
-            event.preventDefault();
-            resetDrag();
-            addFiles([...event.dataTransfer.files]);
-          }}
-          className={cn(
-            "group relative isolate flex min-h-52 w-full max-w-full min-w-0 flex-col items-center justify-center overflow-hidden rounded-[2rem] p-2 text-center outline-none",
-            "focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-2 focus-visible:ring-offset-2",
-            "disabled:pointer-events-none disabled:opacity-55",
-            classNames?.dropzone
-          )}
-        >
-          <span
-            aria-hidden="true"
-            className="border-muted-foreground/25 group-hover:border-muted-foreground/45 group-data-[dragging=true]:border-foreground/65 group-data-[dragging=true]:bg-muted/20 absolute inset-2 -z-10 rounded-[1.5rem] border border-dashed transition-[border-color,background-color] duration-200"
-          />
-          <DropzoneIcon dragging={dragging} reduce={reduce} />
-          <DropzoneText
-            maxReached={maxReached}
-            title={title}
-            description={description}
-            count={items.length}
-            maxFiles={maxFiles}
-            maxFileSize={maxFileSize}
-          />
-        </motion.button>
+        {hideDropzone ? null : (
+          <Dropzone
+            blocked={blocked}
+            reduce={reduce}
+            density={density}
+            className={classNames?.dropzone}
+            onBrowse={() => inputRef.current?.click()}
+            onFiles={addFiles}
+          >
+            <DropzoneText
+              maxReached={maxReached}
+              title={title}
+              description={description}
+              count={items.length}
+              maxFiles={maxFiles}
+              maxFileSize={maxFileSize}
+            />
+          </Dropzone>
+        )}
 
         {items.length > 0 ? (
           <section
-            className="mt-8 max-w-full min-w-0"
+            className={cn(
+              "max-w-full min-w-0",
+              hideDropzone ? "mt-0" : DENSITY_LAYOUT[density].list
+            )}
             aria-labelledby={`${inputId}-attachments`}
           >
             <h3
