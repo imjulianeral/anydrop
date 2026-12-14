@@ -24,6 +24,7 @@ defmodule Phemera.Sharing.DownloadUrlTest do
         }
       })
 
+    :ok = Phemera.UploadFixture.store(transfer)
     {:ok, transfer} = Sharing.complete_transfer(device, transfer.id)
     {:ok, link} = Sharing.mint_short_link(device, transfer)
     link = Repo.preload(link, :transfer)

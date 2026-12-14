@@ -5,9 +5,12 @@ defmodule Phemera.Sharing do
 
   alias Phemera.Accounts
   alias Phemera.Accounts.Device
+  alias Phemera.Audience
+  alias Phemera.CustomDomains
   alias Phemera.Moderation
   alias Phemera.ObjectStore
   alias Phemera.ObjectStore.Multipart
+  alias Phemera.Plans
   alias Phemera.Repo
   alias Phemera.RoomEvents
   alias Phemera.Sharing.Expiration
@@ -53,24 +56,28 @@ defmodule Phemera.Sharing do
     )
   end
 
-  @spec create_transfer(Device.t(), map()) ::
+  @doc """
+  Creates a transfer within the sender's plan (`Phemera.Plans`). Pass `ip:`
+  for uploads from the open web, so the free plan's daily cap applies.
+  """
+  @spec create_transfer(Device.t(), map(), keyword()) ::
           {:ok, Transfer.t(), Device.t() | nil}
-          | {:error, :recipient_not_found | Ecto.Changeset.t()}
-  def create_transfer(sender, params) do
+          | {:error, :recipient_not_found | Ecto.Changeset.t() | {:plan_limit, term()}}
+  def create_transfer(sender, params, opts \\ []) do
     recipient_id = present(Map.get(params, "recipient_id"))
     group_id = present(Map.get(params, "group_id"))
 
     if group_id do
       Phemera.Groups.with_recipient(sender, group_id, recipient_id, fn recipient ->
-        insert_transfer(sender, params, recipient)
+        insert_transfer(sender, params, recipient, opts)
       end)
     else
       recipient = if recipient_id, do: Accounts.visible_peer(sender, recipient_id), else: nil
-      insert_transfer(sender, params, recipient)
+      insert_transfer(sender, params, recipient, opts)
     end
   end
 
-  defp insert_transfer(sender, params, recipient) do
+  defp insert_transfer(sender, params, recipient, opts) do
     recipient_id = present(Map.get(params, "recipient_id"))
 
     if recipient_id && is_nil(recipient) do
@@ -118,16 +125,50 @@ defmodule Phemera.Sharing do
           changeset
         end
 
-      case Repo.insert(changeset) do
-        {:ok, transfer} ->
-          track_nearby(transfer, recipient)
-          {:ok, transfer, recipient}
-
-        {:error, changeset} ->
-          {:error, changeset}
+      with :ok <- check_plan(sender, changeset, opts),
+           {:ok, transfer} <- Repo.insert(changeset) do
+        track_nearby(transfer, recipient)
+        {:ok, transfer, recipient}
       end
     end
   end
+
+  defp link_feature(scope, changeset) do
+    cond do
+      Ecto.Changeset.get_field(changeset, :group_id) -> Plans.check_feature(scope, :groups)
+      Ecto.Changeset.get_field(changeset, :recipient_id) -> :ok
+      true -> Plans.check_feature(scope, :link)
+    end
+  end
+
+  defp link_plan(device) do
+    case Plans.check_feature(Plans.for_device(device), :link) do
+      :ok -> :ok
+      {:error, reason} -> {:error, {:plan_limit, reason}}
+    end
+  end
+
+  defp check_plan(_sender, %Ecto.Changeset{valid?: false}, _opts), do: :ok
+
+  defp check_plan(sender, changeset, opts) do
+    scope = Plans.for_device(sender)
+    kind = Ecto.Changeset.get_field(changeset, :kind)
+    bytes = Ecto.Changeset.get_field(changeset, :byte_size)
+
+    with :ok <- link_feature(scope, changeset),
+         :ok <- Plans.check_expiry(scope, Ecto.Changeset.get_field(changeset, :expires_in)),
+         :ok <- if(kind == "file", do: Plans.check_file(scope, bytes), else: :ok),
+         :ok <- reserve_free_bytes(scope, kind, bytes, opts[:ip]) do
+      :ok
+    else
+      {:error, reason} -> {:error, {:plan_limit, reason}}
+    end
+  end
+
+  defp reserve_free_bytes(%{plan: "free"}, "file", bytes, ip) when is_binary(ip),
+    do: Plans.reserve_free_bytes(ip, bytes)
+
+  defp reserve_free_bytes(_scope, _kind, _bytes, _ip), do: :ok
 
   @spec get_visible_transfer(Device.t(), String.t()) :: Transfer.t() | nil
   def get_visible_transfer(device, id) do
@@ -141,6 +182,37 @@ defmodule Phemera.Sharing do
       where: transfer.sender_id == ^device.id or transfer.recipient_id == ^device.id
     )
     |> Repo.one()
+  end
+
+  @doc "Live transfers sent straight to this device (not to a group), newest first."
+  @spec list_received(Device.t()) :: [Transfer.t()]
+  def list_received(device) do
+    now = Time.now()
+
+    from(transfer in Transfer,
+      where: transfer.recipient_id == ^device.id and is_nil(transfer.group_id),
+      where: transfer.status not in @hidden_statuses and transfer.expires_at > ^now,
+      where: is_nil(transfer.max_downloads) or transfer.download_count < transfer.max_downloads,
+      order_by: [desc: transfer.created_at]
+    )
+    |> Repo.all()
+  end
+
+  @doc """
+  Counts one download of a file sent to this device, under the same lock and
+  limit as a browser download. Returns the transfer as it was before counting.
+  """
+  @spec take_file(Device.t(), String.t()) :: {:ok, Transfer.t()} | {:error, :not_found}
+  def take_file(device, id) do
+    Repo.transaction(fn ->
+      transfer = Repo.one(from(t in Transfer, where: t.id == ^id, lock: "FOR UPDATE"))
+
+      if is_nil(transfer) or transfer.recipient_id != device.id or not downloadable?(transfer),
+        do: Repo.rollback(:not_found)
+
+      increment_transfer(transfer)
+    end)
+    |> notify_transfer_usage()
   end
 
   def complete_transfer(sender, id, parts \\ nil, signals \\ nil),
@@ -213,7 +285,11 @@ defmodule Phemera.Sharing do
 
   defp notify_transfer_usage(result), do: result
 
-  def consume_short_link(code, kind) when kind in ["view", "download"] do
+  @doc """
+  Counts one view or download of a live link. A view with a `visit` also feeds
+  the audience numbers (country, source, device and so on).
+  """
+  def consume_short_link(code, kind, visit \\ nil) when kind in ["view", "download"] do
     Repo.transaction(fn ->
       link =
         Repo.one(from(l in ShortLink, where: l.code == ^String.upcase(code), lock: "FOR UPDATE"))
@@ -242,6 +318,7 @@ defmodule Phemera.Sharing do
       {:ok, {link, transfer}} ->
         notify_transfer_usage({:ok, transfer})
         Usage.track(link.device_id, Usage.link_kind(link), kind)
+        if kind == "view", do: Audience.record(link, visit)
         {:ok, link}
 
       error ->
@@ -250,16 +327,30 @@ defmodule Phemera.Sharing do
   end
 
   @spec create_short_link(Device.t(), String.t(), map()) ::
-          {:ok, ShortLink.t()} | {:error, Ecto.Changeset.t() | :code_allocation_failed}
+          {:ok, ShortLink.t()}
+          | {:error, Ecto.Changeset.t() | :code_allocation_failed | {:plan_limit, term()}}
   def create_short_link(device, target_url, params \\ %{}) do
+    with :ok <- link_plan(device), do: insert_url_link(device, target_url, params)
+  end
+
+  defp insert_url_link(device, target_url, params) do
+    now = Time.now()
+
+    {expires_in, expires_at} =
+      case Map.get(params, "expires_in", Expiration.default_seconds()) do
+        "never" -> {nil, nil}
+        seconds -> {seconds, NaiveDateTime.add(now, Expiration.default_seconds())}
+      end
+
     attrs =
       %{
         device_id: device.id,
+        custom_domain_id: custom_domain_id(device),
         target_url: String.trim(target_url),
-        expires_in: Map.get(params, "expires_in", Expiration.default_seconds()),
+        expires_in: expires_in,
         max_downloads: Map.get(params, "max_downloads"),
-        expires_at: NaiveDateTime.add(Time.now(), Expiration.default_seconds()),
-        created_at: Time.now()
+        expires_at: expires_at,
+        created_at: now
       }
       |> maybe_put_password(Map.get(params, "password"))
 
@@ -276,13 +367,13 @@ defmodule Phemera.Sharing do
     |> Map.put(:action, :insert)
   end
 
-  @spec unlock_short_link(String.t(), term()) ::
+  @spec unlock_short_link(String.t(), term(), Audience.Visit.t() | nil) ::
           {:ok, ShortLink.t()} | {:error, :not_found | :invalid_password | :not_protected}
-  def unlock_short_link(code, password) do
+  def unlock_short_link(code, password, visit \\ nil) do
     case get_live_short_link(code) do
       %ShortLink{password_verifier: verifier} = link when is_binary(verifier) ->
         if LinkPassword.verify(password, verifier) do
-          consume_short_link(link.code, "view")
+          consume_short_link(link.code, "view", visit)
         else
           {:error, :invalid_password}
         end
@@ -310,25 +401,31 @@ defmodule Phemera.Sharing do
   def short_link_download_allowed?(_link, _token), do: false
 
   @spec mint_short_link(Device.t(), Transfer.t(), map()) ::
-          {:ok, ShortLink.t()} | {:error, Ecto.Changeset.t() | :code_allocation_failed}
+          {:ok, ShortLink.t()}
+          | {:error, Ecto.Changeset.t() | :code_allocation_failed | {:plan_limit, term()}}
   def mint_short_link(device, transfer, params \\ %{}) do
     case Repo.one(from(link in ShortLink, where: link.transfer_id == ^transfer.id, limit: 1)) do
       nil ->
-        insert_short_link(
-          %{
-            device_id: device.id,
-            transfer_id: transfer.id,
-            max_downloads: transfer.max_downloads,
-            expires_at: transfer.expires_at,
-            created_at: Time.now()
-          }
-          |> maybe_put_password(Map.get(params, "password")),
-          @short_code_attempts
-        )
+        with :ok <- link_plan(device), do: insert_transfer_link(device, transfer, params)
 
       link ->
         {:ok, link}
     end
+  end
+
+  defp insert_transfer_link(device, transfer, params) do
+    insert_short_link(
+      %{
+        device_id: device.id,
+        custom_domain_id: custom_domain_id(device),
+        transfer_id: transfer.id,
+        max_downloads: transfer.max_downloads,
+        expires_at: transfer.expires_at,
+        created_at: Time.now()
+      }
+      |> maybe_put_password(Map.get(params, "password")),
+      @short_code_attempts
+    )
   end
 
   @doc "Live public links created by a device, or by any of a list of device ids."
@@ -340,10 +437,11 @@ defmodule Phemera.Sharing do
 
     from(link in ShortLink,
       left_join: transfer in assoc(link, :transfer),
-      where: link.device_id in ^device_ids and link.expires_at >= ^now,
+      where: link.device_id in ^device_ids,
+      where: is_nil(link.expires_at) or link.expires_at >= ^now,
       where: is_nil(transfer.id) or is_nil(transfer.recipient_id),
       order_by: [desc: link.created_at],
-      preload: [transfer: transfer]
+      preload: [:custom_domain, transfer: transfer]
     )
     |> Repo.all()
     |> Enum.filter(&live_link/1)
@@ -427,8 +525,9 @@ defmodule Phemera.Sharing do
     now = Time.now()
 
     from(link in ShortLink,
-      where: link.code == ^String.upcase(code) and link.expires_at > ^now,
-      preload: [:transfer]
+      where: link.code == ^String.upcase(code),
+      where: is_nil(link.expires_at) or link.expires_at > ^now,
+      preload: [:transfer, :custom_domain]
     )
     |> Repo.one()
     |> live_link()
@@ -466,6 +565,7 @@ defmodule Phemera.Sharing do
 
     from(link in ShortLink, where: link.expires_at <= ^now) |> Repo.delete_all()
     Usage.prune()
+    Audience.prune()
   end
 
   @spec transfer_json(Transfer.t(), Device.t(), keyword()) :: map()
@@ -523,6 +623,7 @@ defmodule Phemera.Sharing do
         expires_at: Time.iso8601(link.expires_at),
         created_at: Time.iso8601(link.created_at),
         kind: transfer.kind,
+        host: CustomDomains.host(link),
         password_protected: protected
       })
 
@@ -563,6 +664,7 @@ defmodule Phemera.Sharing do
         expires_at: Time.iso8601(link.expires_at),
         created_at: Time.iso8601(link.created_at),
         kind: "url",
+        host: CustomDomains.host(link),
         password_protected: protected
       })
 
@@ -591,6 +693,13 @@ defmodule Phemera.Sharing do
     RoomEvents.notify_device(recipient.id, "text_received", transfer_json(transfer, recipient))
   end
 
+  defp custom_domain_id(%Device{id: device_id}) do
+    case CustomDomains.active_for_device_id(device_id) do
+      nil -> nil
+      domain -> domain.id
+    end
+  end
+
   defp insert_short_link(_attrs, 0), do: {:error, :code_allocation_failed}
 
   defp insert_short_link(attrs, attempts_left) do
@@ -598,7 +707,7 @@ defmodule Phemera.Sharing do
 
     case %ShortLink{} |> ShortLink.changeset(Map.put(attrs, :code, code)) |> Repo.insert() do
       {:ok, link} ->
-        link = Repo.preload(link, :transfer)
+        link = Repo.preload(link, [:transfer, :custom_domain])
         Usage.track(link.device_id, Usage.link_kind(link), "created")
         {:ok, link}
 

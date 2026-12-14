@@ -51,6 +51,7 @@ defmodule PhemeraWeb.ModerationTest do
     })
     |> json_response(201)
     |> get_in(["transfer", "id"])
+    |> tap(&Phemera.UploadFixture.store/1)
   end
 
   describe "file completion" do

@@ -33,7 +33,6 @@ defmodule PhemeraWeb.LinkDesignController do
     end
   end
 
-  # Only the team owner's writes succeed.
   defp written(conn, {:ok, design}), do: respond(conn, design, :owner)
   defp written(conn, {:error, reason}), do: error(conn, reason)
 
@@ -49,8 +48,6 @@ defmodule PhemeraWeb.LinkDesignController do
   defp slot("background_image"), do: {:ok, :background_image}
   defp slot(_slot), do: {:error, :not_found}
 
-  # The body is the raw image. Reading one byte past the limit tells a file
-  # that is exactly the limit apart from one that is larger.
   defp read_image(conn, max) do
     case read_body(conn, length: max + 1, read_length: max + 1, read_timeout: 30_000) do
       {:ok, data, conn} when byte_size(data) <= max -> {:ok, data, conn}
@@ -71,7 +68,10 @@ defmodule PhemeraWeb.LinkDesignController do
     do: {:forbidden, "Only the team owner can change the link page."}
 
   defp message(:no_team),
-    do: {:forbidden, "Custom link pages are part of teams on the enterprise plan."}
+    do: {:forbidden, "Custom link pages are part of the Team and Multi Team plans."}
+
+  defp message(:plan_required),
+    do: {:payment_required, "Custom link pages are part of the Team and Multi Team plans."}
 
   defp message(:invalid_title),
     do: {:unprocessable_entity, "Enter a title up to 60 characters, or leave it empty."}

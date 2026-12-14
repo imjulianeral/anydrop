@@ -5,7 +5,6 @@ defmodule Phemera.Repo.Migrations.CreateModerationTables do
     create table(:hash_signals) do
       add :signal_type, :string, null: false
       add :digest, :binary, null: false
-      # PDQ rows repeat the digest as bit(256) so matching can use bit_count.
       add :pdq, :"bit(256)"
       add :category, :string, null: false
       add :source, :string, null: false

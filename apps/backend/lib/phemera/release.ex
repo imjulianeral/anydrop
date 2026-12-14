@@ -67,13 +67,61 @@ defmodule Phemera.Release do
   end
 
   @doc """
+  Lets an account open the backoffice, or takes that away again:
+
+      bin/phemera eval 'Phemera.Release.set_operator("person@example.com")'
+      bin/phemera eval 'Phemera.Release.set_operator("person@example.com", false)'
+
+  Several accounts can show the same address (one per way of signing up), so
+  an address that matches more than one is refused; pass the account's ID
+  instead, which the answer lists.
+  """
+  @spec set_operator(String.t(), boolean()) :: {:ok, map()} | {:error, term()}
+  def set_operator(email_or_id, operator \\ true) when is_boolean(operator) do
+    load_app()
+
+    {:ok, result, _apps} =
+      Ecto.Migrator.with_repo(Phemera.Repo, fn repo ->
+        import Ecto.Query
+
+        matches =
+          case Ecto.UUID.cast(email_or_id) do
+            {:ok, id} ->
+              repo.all(from u in Phemera.Auth.User, where: u.id == ^id)
+
+            :error ->
+              repo.all(
+                from u in Phemera.Auth.User,
+                  where: fragment("lower(?)", u.email) == ^String.downcase(email_or_id)
+              )
+          end
+
+        describe = &Map.take(&1, [:id, :name, :email, :plan, :operator])
+
+        case matches do
+          [user] ->
+            user = user |> Ecto.Changeset.change(operator: operator) |> repo.update!()
+            {:ok, describe.(user)}
+
+          [] ->
+            {:error, :user_not_found}
+
+          several ->
+            {:error, {:several_accounts, Enum.map(several, describe)}}
+        end
+      end)
+
+    result
+  end
+
+  @doc """
   Sends a test message with the configured mailer and waits for the result:
 
       bin/phemera eval 'Phemera.Release.send_test_email("me@example.com")'
   """
   @spec send_test_email(String.t()) :: {:ok, term()} | {:error, term()}
   def send_test_email(address) do
-    {:ok, _apps} = Application.ensure_all_started(:swoosh)
+    {:ok, _apps} = Application.ensure_all_started([:inets, :ssl, :swoosh])
     load_app()
     address |> Phemera.Mailer.Emails.test_message() |> Phemera.Mailer.deliver()
   end

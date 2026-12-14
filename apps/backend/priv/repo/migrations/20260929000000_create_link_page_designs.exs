@@ -8,7 +8,6 @@ defmodule Phemera.Repo.Migrations.CreateLinkPageDesigns do
       add :title, :string
       add :background, :string, null: false
       add :color, :string, null: false
-      # Object keys in the files bucket, under link-designs/.
       add :logo_key, :string
       add :background_image_key, :string
       timestamps(type: :utc_datetime_usec)

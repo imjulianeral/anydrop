@@ -6,10 +6,9 @@ defmodule Phemera.ObjectStore do
   @presign_ttl_seconds 15 * 60
   @read_length 1_000_000
   @max_single_put_bytes 5 * 1024 * 1024 * 1024 - 5 * 1024 * 1024
-  # Top-level folders local storage holds. The unauthenticated local blob
-  # routes only reach transfers; link designs are written by the server.
   @local_prefixes ~w(transfers link-designs)
   @blob_route_prefixes ~w(transfers)
+  @local_grant_salt "local-blob"
 
   @spec presign_put(String.t(), keyword()) :: map()
   def presign_put(key, options) do
@@ -26,7 +25,8 @@ defmodule Phemera.ObjectStore do
           Signer.presign(config, :put, key,
             expires: @presign_ttl_seconds,
             headers: [
-              {"content-type", content_type}
+              {"content-type", content_type},
+              {"content-length", Integer.to_string(byte_size)}
             ]
           )
 
@@ -34,7 +34,7 @@ defmodule Phemera.ObjectStore do
 
       :local ->
         %{
-          url: "/api/v1/local_blobs/#{encode_key(key)}",
+          url: local_url(key, %{method: "PUT", bytes: byte_size}),
           headers: %{"Content-Type" => content_type}
         }
     end
@@ -56,15 +56,46 @@ defmodule Phemera.ObjectStore do
         Signer.presign(config, :get, key, expires: @presign_ttl_seconds, query: query)
 
       :local ->
-        path = "/api/v1/local_blobs/#{encode_key(key)}"
+        local_url(key, %{method: "GET"})
+    end
+  end
 
-        if Keyword.get(options, :filename) do
-          path <> "?download=1"
+  @doc """
+  The size of a stored object, or an error when it isn't there. Uploads use
+  it to check that what arrived is what the plan was charged for.
+  """
+  @spec stored_size(String.t()) :: {:ok, non_neg_integer()} | {:error, term()}
+  def stored_size(key) do
+    case r2_config() do
+      {:ok, config} ->
+        remote_size(config, key)
+
+      :local ->
+        with {:ok, path} <- local_path(key),
+             {:ok, %File.Stat{type: :regular, size: size}} <- File.stat(path) do
+          {:ok, size}
         else
-          path
+          _missing -> {:error, :not_found}
         end
     end
   end
+
+  @doc """
+  Checks a local blob URL's grant: the key and method it was signed for, and
+  for a write the most bytes it may store. Local URLs last as long as R2's.
+  """
+  @spec verify_local_grant(String.t(), String.t(), term()) ::
+          {:ok, map()} | {:error, :invalid_grant}
+  def verify_local_grant(key, method, grant) when is_binary(grant) do
+    case Phoenix.Token.verify(PhemeraWeb.Endpoint, @local_grant_salt, grant,
+           max_age: @presign_ttl_seconds
+         ) do
+      {:ok, %{key: ^key, method: ^method} = claims} -> {:ok, claims}
+      _invalid -> {:error, :invalid_grant}
+    end
+  end
+
+  def verify_local_grant(_key, _method, _grant), do: {:error, :invalid_grant}
 
   @doc "Stores a small object from the server, through its own presigned URL."
   @spec put(String.t(), binary(), String.t()) :: :ok | {:error, term()}
@@ -88,6 +119,40 @@ defmodule Phemera.ObjectStore do
     end
   end
 
+  @doc "Reads a small object back on the server, refusing anything over `max_bytes`."
+  @spec get(String.t(), pos_integer()) :: {:ok, binary()} | {:error, term()}
+  def get(key, max_bytes) do
+    case r2_config() do
+      {:ok, _config} ->
+        url = presign_get(key)
+
+        case :httpc.request(
+               :get,
+               {String.to_charlist(url), []},
+               [connect_timeout: 5_000, timeout: 60_000],
+               body_format: :binary
+             ) do
+          {:ok, {{_version, 200, _reason}, _headers, body}} when byte_size(body) <= max_bytes ->
+            {:ok, body}
+
+          {:ok, {{_version, 200, _reason}, _headers, _body}} ->
+            {:error, :too_large}
+
+          {:ok, {{_version, status, _reason}, _headers, _body}} ->
+            {:error, {:status, status}}
+
+          {:error, reason} ->
+            {:error, reason}
+        end
+
+      :local ->
+        with {:ok, path} <- local_path(key),
+             {:ok, %File.Stat{size: size}} <- File.stat(path) do
+          if size <= max_bytes, do: File.read(path), else: {:error, :too_large}
+        end
+    end
+  end
+
   @spec delete(String.t()) :: :ok
   def delete(key) do
     case r2_config() do
@@ -96,16 +161,25 @@ defmodule Phemera.ObjectStore do
     end
   end
 
-  @spec write_local(String.t(), Plug.Conn.t()) :: {:ok, Plug.Conn.t()} | {:error, term()}
-  def write_local(key, conn) do
+  @doc """
+  Stores a request body as a local blob, refusing more than `max_bytes`. A
+  refused or failed write leaves no file behind.
+  """
+  @spec write_local(String.t(), Plug.Conn.t(), non_neg_integer()) ::
+          {:ok, Plug.Conn.t()} | {:error, term()}
+  def write_local(key, conn, max_bytes) when is_integer(max_bytes) and max_bytes >= 0 do
     with {:ok, path} <- local_path(key, @blob_route_prefixes),
          :ok <- File.mkdir_p(Path.dirname(path)),
          {:ok, file} <- File.open(path, [:write, :binary]) do
-      try do
-        copy_request_body(conn, file)
-      after
-        File.close(file)
-      end
+      result =
+        try do
+          copy_request_body(conn, file, max_bytes)
+        after
+          File.close(file)
+        end
+
+      with {:error, _reason} <- result, do: File.rm(path)
+      result
     end
   end
 
@@ -120,24 +194,84 @@ defmodule Phemera.ObjectStore do
     end
   end
 
-  defp copy_request_body(conn, file) do
+  defp copy_request_body(conn, file, remaining) do
     case Plug.Conn.read_body(conn,
            length: @read_length,
            read_length: @read_length,
            read_timeout: 60_000
          ) do
+      {_status, chunk, _next_conn} when byte_size(chunk) > remaining ->
+        {:error, :too_large}
+
       {:ok, chunk, next_conn} ->
         :ok = IO.binwrite(file, chunk)
         {:ok, next_conn}
 
       {:more, chunk, next_conn} ->
         :ok = IO.binwrite(file, chunk)
-        copy_request_body(next_conn, file)
+        copy_request_body(next_conn, file, remaining - byte_size(chunk))
 
       {:error, reason} ->
         {:error, reason}
     end
   end
+
+  defp local_url(key, claims) do
+    grant = Phoenix.Token.sign(PhemeraWeb.Endpoint, @local_grant_salt, Map.put(claims, :key, key))
+    "/api/v1/local_blobs/#{encode_key(key)}?" <> URI.encode_query(%{"grant" => grant})
+  end
+
+  defp remote_size(config, key) do
+    {url, headers} = Signer.signed_request(config, :head, key)
+
+    request =
+      {String.to_charlist(url),
+       Enum.map(headers, fn {name, value} -> {to_charlist(name), to_charlist(value)} end)}
+
+    case :httpc.request(:head, request, remote_options(url), []) do
+      {:ok, {{_version, 200, _reason}, response_headers, _body}} ->
+        response_headers
+        |> Enum.find_value(fn {name, value} ->
+          if String.downcase(to_string(name)) == "content-length", do: to_string(value)
+        end)
+        |> parse_size()
+
+      {:ok, {{_version, 404, _reason}, _headers, _body}} ->
+        {:error, :not_found}
+
+      {:ok, {{_version, status, _reason}, _headers, _body}} ->
+        {:error, {:storage_status, status}}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp parse_size(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {size, ""} when size >= 0 -> {:ok, size}
+      _invalid -> {:error, :storage_unavailable}
+    end
+  end
+
+  defp parse_size(_value), do: {:error, :storage_unavailable}
+
+  defp remote_options("https://" <> _rest) do
+    [
+      connect_timeout: 5_000,
+      timeout: 15_000,
+      autoredirect: false,
+      ssl: [
+        verify: :verify_peer,
+        cacerts: :public_key.cacerts_get(),
+        customize_hostname_check: [
+          match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
+        ]
+      ]
+    ]
+  end
+
+  defp remote_options(_url), do: [connect_timeout: 5_000, timeout: 15_000, autoredirect: false]
 
   defp delete_local(key) do
     with {:ok, path} <- local_path(key),

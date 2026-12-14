@@ -32,7 +32,6 @@ defmodule Phemera.Accounts do
   @spec update_device(Device.t(), map(), String.t()) ::
           {:ok, Device.t()} | {:error, Ecto.Changeset.t()}
   def update_device(device, params, ip_hash) do
-    # A saved device keeps the name its owner chose; renames go through the account.
     params = if device.user_id, do: Map.delete(params, "display_name"), else: params
 
     attrs =
@@ -101,8 +100,11 @@ defmodule Phemera.Accounts do
   @spec reachable_user_ids(Device.t()) :: [Ecto.UUID.t()]
   def reachable_user_ids(%Device{user_id: nil}), do: []
 
-  def reachable_user_ids(%Device{user_id: user_id}),
-    do: Enum.uniq([user_id | Phemera.Teams.teammate_ids(user_id)])
+  def reachable_user_ids(%Device{user_id: user_id}) do
+    if Phemera.Plans.includes?(Phemera.Plans.scope(user_id).plan, :devices),
+      do: Enum.uniq([user_id | Phemera.Teams.teammate_ids(user_id)]),
+      else: []
+  end
 
   @doc """
   Other devices that can see this one from anywhere: the owner's saved devices
@@ -176,9 +178,9 @@ defmodule Phemera.Accounts do
   @spec peer_json(Device.t(), String.t()) :: map()
   def peer_json(device, relation), do: device |> peer_json() |> Map.put(:relation, relation)
 
-  defp relation(%Device{user_id: user_id}, %Device{user_id: user_id}, _user_ids)
+  defp relation(%Device{user_id: user_id}, %Device{user_id: user_id}, user_ids)
        when not is_nil(user_id),
-       do: "mine"
+       do: if(user_id in user_ids, do: "mine", else: "nearby")
 
   defp relation(_device, %Device{user_id: user_id}, user_ids) when not is_nil(user_id),
     do: if(user_id in user_ids, do: "team", else: "nearby")
@@ -188,7 +190,6 @@ defmodule Phemera.Accounts do
   defp save_session(device, params, ip_hash, token) do
     now = Time.now()
 
-    # The owner's saved name wins over whatever this browser remembers.
     requested_name = if device.user_id, do: nil, else: present(Map.get(params, "display_name"))
 
     attrs = %{

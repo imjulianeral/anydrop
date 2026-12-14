@@ -155,6 +155,7 @@ defmodule PhemeraWeb.ShortLinkPasswordTest do
            |> json_response(422)
 
     assert Repo.get!(Transfer, id).status == "pending"
+    :ok = Phemera.UploadFixture.store(id)
 
     completed =
       conn

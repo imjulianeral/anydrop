@@ -1,6 +1,7 @@
 defmodule PhemeraWeb.AuthController do
   use PhemeraWeb, :controller
   alias Phemera.Auth
+  alias Phemera.Auth.Identity
   alias Phemera.Teams
 
   plug :require_session
@@ -9,15 +10,23 @@ defmodule PhemeraWeb.AuthController do
               :rename_passkey,
               :reauthentication_options,
               :reauthenticate,
-              :register
+              :register,
+              :verify_password
             ]
 
   plug :require_session,
        [recent: true]
-       when action in [:registration_options, :delete_passkey, :unlink_google, :delete_account]
+       when action in [
+              :registration_options,
+              :delete_passkey,
+              :unlink_oauth,
+              :delete_account,
+              :set_password,
+              :delete_password
+            ]
 
   def show(conn, _params) do
-    session = Auth.session(get_session(conn, :account_token))
+    session = current_session(conn)
 
     conn
     |> delete_session(:auth_error)
@@ -27,23 +36,24 @@ defmodule PhemeraWeb.AuthController do
       user: user_json(session),
       rp_id: Auth.rp_id(),
       csrf_token: get_csrf_token(),
-      google_enabled: Auth.google_enabled?(),
+      google_enabled: Auth.oauth_enabled?("google"),
+      github_enabled: Auth.oauth_enabled?("github"),
       error: get_session(conn, :auth_error),
       error_code: get_session(conn, :auth_error_code),
       notice: get_session(conn, :auth_notice)
     })
   end
 
-  # Google
+  def oauth(conn, params) do
+    provider = conn.assigns.provider
 
-  def google(conn, params) do
-    with {:ok, intent} <- Auth.google_intent(params["intent"]),
-         {:ok, user_id} <- google_owner(conn, intent),
-         true <- Auth.google_enabled?(),
+    with {:ok, intent} <- Auth.oauth_intent(params["intent"]),
+         {:ok, user_id} <- oauth_owner(conn, intent),
+         true <- Auth.oauth_enabled?(provider),
          {:ok, %{url: url, session_params: session_params}} <-
-           Assent.Strategy.Google.authorize_url(Auth.google_config(intent)) do
+           Auth.oauth_strategy(provider).authorize_url(Auth.oauth_config(provider, intent)) do
       conn
-      |> store_challenge("google", user_id, %{
+      |> store_challenge(provider, user_id, %{
         intent: intent,
         session_params: session_params,
         return_to: Auth.safe_return_to(params["return_to"])
@@ -54,41 +64,43 @@ defmodule PhemeraWeb.AuthController do
         conn
 
       {:error, :invalid_intent} ->
-        error(conn, :unprocessable_entity, "Unknown Google sign-in request.")
+        error(conn, :unprocessable_entity, "Unknown #{label(provider)} sign-in request.")
 
       _ ->
         error(
           conn,
           :service_unavailable,
-          "Google sign-in is not configured or is temporarily unavailable."
+          "#{label(provider)} sign-in is not configured or is temporarily unavailable."
         )
     end
   end
 
   def callback(conn, params) do
+    provider = conn.assigns.provider
     challenge = get_session(conn, :auth_challenge)
     conn = delete_session(conn, :auth_challenge)
 
     with {:ok, user_id, %{intent: intent, session_params: session_params} = data} <-
-           Auth.consume(challenge, "google"),
+           Auth.consume(challenge, provider),
          conn = assign(conn, :return_to, data[:return_to]),
-         config = Keyword.put(Auth.google_config(intent), :session_params, session_params),
-         {:ok, %{user: claims}} <- Assent.Strategy.Google.callback(config, params) do
-      finish_google(conn, intent, user_id, claims)
+         config =
+           Keyword.put(Auth.oauth_config(provider, intent), :session_params, session_params),
+         {:ok, %{user: claims}} <- Auth.oauth_strategy(provider).callback(config, params) do
+      finish_oauth(conn, intent, user_id, claims)
     else
-      _ -> google_result(conn, :auth_error, "Google sign-in failed. Please try again.")
+      _ -> oauth_failed(conn, :sign_in)
     end
   end
 
-  def unlink_google(conn, _params) do
-    case Auth.unlink_google(conn.assigns.current_user) do
+  def unlink_oauth(conn, _params) do
+    provider = conn.assigns.provider
+
+    case Auth.unlink_oauth(conn.assigns.current_user, provider) do
       {:ok, _} -> json(conn, %{ok: true})
       {:error, :last_sign_in_method} -> last_sign_in_method(conn)
-      {:error, _} -> error(conn, :not_found, "No Google account is connected.")
+      {:error, _} -> error(conn, :not_found, "No #{label(provider)} account is connected.")
     end
   end
-
-  # Session and profile
 
   def logout(conn, _params) do
     Auth.revoke(get_session(conn, :account_token))
@@ -105,13 +117,20 @@ defmodule PhemeraWeb.AuthController do
   end
 
   def delete_account(conn, _params) do
-    {:ok, _} = Auth.delete_user(conn.assigns.current_user)
-    Auth.revoke(get_session(conn, :auth_challenge))
-    delete_csrf_token()
-    conn |> clear_session() |> configure_session(drop: true) |> json(%{ok: true})
-  end
+    case Auth.delete_user(conn.assigns.current_user) do
+      {:ok, _user} ->
+        Auth.revoke(get_session(conn, :auth_challenge))
+        delete_csrf_token()
+        conn |> clear_session() |> configure_session(drop: true) |> json(%{ok: true})
 
-  # Passkey sign-up and sign-in
+      {:error, _reason} ->
+        ControllerHelpers.error(
+          conn,
+          :service_unavailable,
+          "We couldn't cancel your subscription, so your account wasn't deleted. Try again in a moment."
+        )
+    end
+  end
 
   def signup_options(conn, params) do
     with {:ok, name} <- Auth.normalize_name(params["name"]),
@@ -169,7 +188,142 @@ defmodule PhemeraWeb.AuthController do
     end
   end
 
-  # Step-up verification
+  def email_signup(conn, params) do
+    case Auth.email_sign_up(params, network(conn)) do
+      {:ok, identity} ->
+        pending = if identity, do: identity.id, else: Ecto.UUID.generate()
+        conn |> put_session(:pending_email, pending) |> json(%{ok: true})
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        invalid_form(conn, changeset)
+
+      {:error, :rate_limited} ->
+        rate_limited(conn)
+    end
+  end
+
+  def email_signin(conn, params) do
+    case Auth.email_sign_in(params["email"], params["password"], network(conn)) do
+      {:ok, user} ->
+        conn |> sign_in(user) |> json(%{ok: true})
+
+      {:error, :unconfirmed} ->
+        error(
+          conn,
+          :forbidden,
+          "Confirm your email first. We sent you a new link.",
+          "email_unconfirmed"
+        )
+
+      {:error, :rate_limited} ->
+        rate_limited(conn)
+
+      {:error, :invalid_credentials} ->
+        error(conn, :unauthorized, "Wrong email or password.", "invalid_credentials")
+    end
+  end
+
+  def resend_confirmation(conn, params) do
+    Auth.resend_confirmation(params["email"])
+    json(conn, %{ok: true})
+  end
+
+  @doc """
+  Confirms the address. The browser that asked for the account is signed in
+  right away. Any other browser has to enter the sign-up's password first
+  (`password_required`), so following a link you didn't ask for neither hands
+  anyone a session nor switches on a password someone else chose.
+  """
+  def confirm_email(conn, params) do
+    session = current_session(conn)
+    pending = get_session(conn, :pending_email)
+
+    proof = %{
+      pending: pending,
+      user_id: with({%{id: id}, _} <- session, do: id, else: (_ -> nil)),
+      password: if(is_binary(params["password"]), do: params["password"])
+    }
+
+    case Auth.confirm_email(params["token"], proof) do
+      {:ok, {user, identity}} ->
+        signed_in? = match?({%{id: id}, _} when id == user.id, session)
+        same_browser? = pending == identity.id
+
+        conn =
+          if same_browser? and not signed_in?,
+            do: sign_in(conn, user),
+            else: delete_session(conn, :pending_email)
+
+        json(conn, %{ok: true, signed_in: signed_in? or same_browser?})
+
+      {:error, :password_required} ->
+        error(
+          conn,
+          :forbidden,
+          "Enter the password you chose for this address to confirm it here.",
+          "password_required"
+        )
+
+      {:error, :invalid_credentials} ->
+        error(
+          conn,
+          :unauthorized,
+          "That isn't the password for this sign-up. If you didn't start it, ignore this email, or sign up again.",
+          "invalid_credentials"
+        )
+
+      {:error, :rate_limited} ->
+        rate_limited(conn)
+
+      {:error, _} ->
+        invalid_link(conn)
+    end
+  end
+
+  def request_password_reset(conn, params) do
+    Auth.request_password_reset(params["email"], network(conn))
+    json(conn, %{ok: true})
+  end
+
+  def reset_password(conn, params) do
+    case Auth.reset_password(params["token"], params["password"]) do
+      {:ok, user} -> conn |> sign_in(user) |> json(%{ok: true})
+      {:error, %Ecto.Changeset{} = changeset} -> invalid_form(conn, changeset)
+      {:error, _} -> invalid_link(conn)
+    end
+  end
+
+  def set_password(conn, params) do
+    user = conn.assigns.current_user
+
+    case Auth.set_password(user, params) do
+      {:ok, :updated} -> conn |> sign_in(user) |> json(%{ok: true, status: "updated"})
+      {:ok, :confirmation_sent} -> json(conn, %{ok: true, status: "confirmation_sent"})
+      {:error, %Ecto.Changeset{} = changeset} -> invalid_form(conn, changeset)
+    end
+  end
+
+  def delete_password(conn, _params) do
+    case Auth.remove_password(conn.assigns.current_user) do
+      {:ok, _} -> json(conn, %{ok: true})
+      {:error, :last_sign_in_method} -> last_sign_in_method(conn)
+      {:error, _} -> error(conn, :not_found, "This account has no password.")
+    end
+  end
+
+  def verify_password(conn, params) do
+    case Auth.verify_password(conn.assigns.current_user, params["password"]) do
+      :ok ->
+        Auth.mark_authenticated(get_session(conn, :account_token))
+        json(conn, %{ok: true})
+
+      {:error, :rate_limited} ->
+        rate_limited(conn)
+
+      {:error, _} ->
+        error(conn, :unauthorized, "Wrong password.", "invalid_credentials")
+    end
+  end
 
   def reauthentication_options(conn, _params) do
     user = conn.assigns.current_user
@@ -197,8 +351,6 @@ defmodule PhemeraWeb.AuthController do
       _ -> invalid_passkey(conn)
     end
   end
-
-  # Passkey management
 
   def registration_options(conn, params) do
     user = conn.assigns.current_user
@@ -249,96 +401,131 @@ defmodule PhemeraWeb.AuthController do
     end
   end
 
-  # Helpers
+  defp finish_oauth(conn, :sign_in, nil, claims) do
+    provider = conn.assigns.provider
 
-  defp finish_google(conn, :sign_in, nil, claims) do
-    case Auth.google_sign_in(claims) do
+    case Auth.oauth_sign_in(provider, claims) do
       {:ok, user} ->
         conn = sign_in(conn, user)
 
         if Auth.passkeys(user) == [],
-          do: google_result(conn, :auth_notice, "Signed in with Google."),
+          do: oauth_result(conn, :auth_notice, "Signed in with #{label(provider)}."),
           else: redirect(conn, external: Auth.origin() <> return_path(conn))
 
       {:error, :account_not_found} ->
         conn
         |> put_session(:auth_error_code, "account_not_found")
-        |> google_result(
+        |> oauth_result(
           :auth_error,
-          "No account uses this Google account yet. Create an account first."
+          "No account uses this #{label(provider)} account yet. Create an account first."
         )
 
-      _ ->
-        google_result(conn, :auth_error, "Google sign-in failed. Please try again.")
+      {:error, reason} ->
+        oauth_failed(conn, :sign_in, reason)
     end
   end
 
-  defp finish_google(conn, :sign_up, nil, claims) do
-    case Auth.google_sign_up(claims) do
+  defp finish_oauth(conn, :sign_up, nil, claims) do
+    provider = conn.assigns.provider
+
+    case Auth.oauth_sign_up(provider, claims) do
       {:ok, user, :created} ->
-        conn |> sign_in(user) |> google_result(:auth_notice, "Account created with Google.")
+        conn
+        |> sign_in(user)
+        |> oauth_result(:auth_notice, "Account created with #{label(provider)}.")
 
       {:ok, user, :existing} ->
         conn
         |> sign_in(user)
-        |> google_result(:auth_notice, "You already have an account, so we signed you in.")
+        |> oauth_result(:auth_notice, "You already have an account, so we signed you in.")
 
-      _ ->
-        google_result(conn, :auth_error, "Google sign-up failed. Please try again.")
+      {:error, reason} ->
+        oauth_failed(conn, :sign_up, reason)
     end
   end
 
-  defp finish_google(conn, intent, user_id, claims) do
-    case Auth.session(get_session(conn, :account_token)) do
-      {%{id: ^user_id} = user, _authenticated_at} -> finish_google_for(conn, intent, user, claims)
-      _ -> google_result(conn, :auth_error, "Your session ended. Sign in again.")
+  defp finish_oauth(conn, intent, user_id, claims) do
+    case current_session(conn) do
+      {%{id: ^user_id} = user, _authenticated_at} -> finish_oauth_for(conn, intent, user, claims)
+      _ -> oauth_result(conn, :auth_error, "Your session ended. Sign in again.")
     end
   end
 
-  defp finish_google_for(conn, :link, user, claims) do
-    case Auth.link_google(user, claims) do
+  defp finish_oauth_for(conn, :link, user, claims) do
+    provider = conn.assigns.provider
+
+    case Auth.link_oauth(user, provider, claims) do
       {:ok, _identity} ->
         Auth.mark_authenticated(get_session(conn, :account_token))
-        google_result(conn, :auth_notice, "Google account connected.")
+        oauth_result(conn, :auth_notice, "#{label(provider)} account connected.")
 
       {:error, :identity_taken} ->
-        google_result(
+        oauth_result(
           conn,
           :auth_error,
-          "That Google account already belongs to another Phemera account."
+          "That #{label(provider)} account already belongs to another Phemera account."
         )
 
       {:error, :already_linked} ->
-        google_result(conn, :auth_error, "A different Google account is already connected.")
+        oauth_result(
+          conn,
+          :auth_error,
+          "A different #{label(provider)} account is already connected."
+        )
 
-      {:error, _} ->
-        google_result(conn, :auth_error, "Google sign-in failed. Please try again.")
+      {:error, reason} ->
+        oauth_failed(conn, :sign_in, reason)
     end
   end
 
-  defp finish_google_for(conn, :reauth, user, claims) do
-    if Auth.google_matches?(user, claims) do
+  defp finish_oauth_for(conn, :reauth, user, claims) do
+    provider = conn.assigns.provider
+
+    if Auth.oauth_matches?(user, provider, claims) do
       Auth.mark_authenticated(get_session(conn, :account_token))
-      google_result(conn, :auth_notice, "Identity confirmed. You can continue.")
+      oauth_result(conn, :auth_notice, "Identity confirmed. You can continue.")
     else
-      google_result(
+      oauth_result(
         conn,
         :auth_error,
-        "Use the Google account that is connected to Phemera."
+        "Use the #{label(provider)} account that is connected to Phemera."
       )
     end
   end
 
-  defp google_result(conn, key, message),
+  defp oauth_failed(conn, flow, reason \\ nil)
+
+  defp oauth_failed(conn, _flow, :unverified_email),
+    do:
+      oauth_result(
+        conn,
+        :auth_error,
+        "Verify your primary email address with #{label(conn.assigns.provider)}, then try again."
+      )
+
+  defp oauth_failed(conn, flow, _reason) do
+    action = if flow == :sign_up, do: "sign-up", else: "sign-in"
+
+    oauth_result(
+      conn,
+      :auth_error,
+      "#{label(conn.assigns.provider)} #{action} failed. Please try again."
+    )
+  end
+
+  defp oauth_result(conn, key, message),
     do:
       conn |> put_session(key, message) |> redirect(external: Auth.origin() <> return_path(conn))
 
   defp return_path(conn), do: conn.assigns[:return_to] || "/"
 
-  defp google_owner(_conn, intent) when intent in [:sign_in, :sign_up], do: {:ok, nil}
+  defp label("google"), do: "Google"
+  defp label("github"), do: "GitHub"
 
-  defp google_owner(conn, intent) do
-    case Auth.session(get_session(conn, :account_token)) do
+  defp oauth_owner(_conn, intent) when intent in [:sign_in, :sign_up], do: {:ok, nil}
+
+  defp oauth_owner(conn, intent) do
+    case current_session(conn) do
       {user, authenticated_at} ->
         if intent == :reauth or Auth.recently_authenticated?(authenticated_at),
           do: {:ok, user.id},
@@ -365,8 +552,12 @@ defmodule PhemeraWeb.AuthController do
     put_session(conn, :auth_challenge, Auth.issue_token(kind, user_id, challenge))
   end
 
+  defp current_session(conn), do: Auth.session(get_session(conn, :account_token))
+
+  defp network(conn), do: Phemera.Rooms.connecting_ip(conn)
+
   defp require_session(conn, options) do
-    case Auth.session(get_session(conn, :account_token)) do
+    case current_session(conn) do
       {user, authenticated_at} ->
         if options[:recent] && not Auth.recently_authenticated?(authenticated_at) do
           conn |> reauth_required() |> halt()
@@ -404,6 +595,29 @@ defmodule PhemeraWeb.AuthController do
         "Passkey verification failed or expired. Please try again."
       )
 
+  defp invalid_link(conn),
+    do:
+      error(
+        conn,
+        :unprocessable_entity,
+        "This link is invalid or has expired. Ask for a new one.",
+        "invalid_link"
+      )
+
+  defp rate_limited(conn),
+    do:
+      error(
+        conn,
+        :too_many_requests,
+        "Too many attempts. Wait a few minutes and try again.",
+        "rate_limited"
+      )
+
+  defp invalid_form(conn, changeset) do
+    {field, message} = Identity.first_error(changeset)
+    conn |> put_status(:unprocessable_entity) |> json(%{error: message, field: field})
+  end
+
   defp invalid_name(conn),
     do: error(conn, :unprocessable_entity, "Enter a name between 1 and 80 characters.")
 
@@ -413,7 +627,9 @@ defmodule PhemeraWeb.AuthController do
   defp user_json(nil), do: nil
 
   defp user_json({user, authenticated_at}) do
-    google = Auth.google_identity(user)
+    google = Auth.oauth_identity(user, "google")
+    github = Auth.oauth_identity(user, "github")
+    email = Auth.email_identity(user)
 
     %{
       id: user.id,
@@ -421,8 +637,11 @@ defmodule PhemeraWeb.AuthController do
       email: user.email,
       webauthn_id: Base.url_encode64(user.id, padding: false),
       google: if(google, do: %{email: google.email, picture: google.picture}),
+      github: if(github, do: %{email: github.email, picture: github.picture}),
+      password: if(email, do: %{email: email.subject, confirmed: not is_nil(email.confirmed_at)}),
       passkeys: Enum.map(Auth.passkeys(user), &passkey_json/1),
       plan: user.plan,
+      effective_plan: Phemera.Plans.scope(user).plan,
       team: Teams.summary_json(Teams.membership(user)),
       reauth_until: Auth.reauth_until(authenticated_at)
     }

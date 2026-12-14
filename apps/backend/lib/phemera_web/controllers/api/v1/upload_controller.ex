@@ -37,6 +37,14 @@ defmodule PhemeraWeb.Api.V1.UploadController do
   def error(conn, :invalid_parts),
     do: ControllerHelpers.error(conn, :unprocessable_entity, "invalid upload parts")
 
+  def error(conn, :size_mismatch),
+    do:
+      ControllerHelpers.error(
+        conn,
+        :unprocessable_entity,
+        "the stored file doesn't match its declared size; upload it again"
+      )
+
   def error(conn, :invalid_signals),
     do:
       ControllerHelpers.error(conn, :unprocessable_entity, "file signals are missing or invalid")

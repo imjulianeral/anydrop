@@ -188,7 +188,7 @@ defmodule PhemeraWeb.LinkDesignTest do
     assert %{"access" => "none", "design" => %{"title" => nil}} =
              account_request(browser, :get, "/auth/link_design") |> json_response(200)
 
-    assert %{"error" => "Custom link pages are part of teams" <> _rest} =
+    assert %{"error" => "Custom link pages are part of the Team and Multi Team plans."} =
              account_request(browser, :put, "/auth/link_design", %{
                title: "Solo",
                background: "waves",
@@ -242,7 +242,6 @@ defmodule PhemeraWeb.LinkDesignTest do
 
     assert short_link(from_solo.code)["design"] == nil
     assert short_link(plain.code)["design"] == nil
-    # The locked page carries the design before the password is entered.
     assert %{"title" => "Acme drops"} = short_link(locked.code)["design"]
   end
 

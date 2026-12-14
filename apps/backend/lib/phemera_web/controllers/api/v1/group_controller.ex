@@ -44,6 +44,9 @@ defmodule PhemeraWeb.Api.V1.GroupController do
   defp respond(conn, {:error, %Ecto.Changeset{} = changeset}, _status),
     do: ControllerHelpers.changeset_error(conn, changeset)
 
+  defp respond(conn, {:error, {:plan_limit, reason}}, _status),
+    do: ControllerHelpers.plan_limit(conn, reason)
+
   defp respond(conn, {:error, :not_found}, _status),
     do: ControllerHelpers.error(conn, :not_found, "Group not found")
 

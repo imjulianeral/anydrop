@@ -39,7 +39,6 @@ defmodule Phemera.Usage do
     :ok
   rescue
     error ->
-      # Counting must never break sharing.
       Logger.warning("usage tracking failed: #{Exception.message(error)}")
       :ok
   end

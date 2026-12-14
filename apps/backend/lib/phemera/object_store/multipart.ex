@@ -73,8 +73,6 @@ defmodule Phemera.ObjectStore.Multipart do
           :ok
         end
 
-      # A lost completion response can leave the object complete in R2.
-      # HEAD also checks the declared size before the transfer becomes visible.
       case verify_object(transfer, parts) do
         :ok -> :ok
         {:error, _reason} -> if result == :ok, do: {:error, :storage_unavailable}, else: result

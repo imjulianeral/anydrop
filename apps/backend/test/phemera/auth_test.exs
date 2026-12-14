@@ -6,7 +6,7 @@ defmodule Phemera.AuthTest do
 
   setup do
     {:ok, user, :created} =
-      Auth.google_sign_up(%{
+      Auth.oauth_sign_up("google", %{
         "sub" => Ecto.UUID.generate(),
         "email" => "person@example.com",
         "email_verified" => true
@@ -45,27 +45,27 @@ defmodule Phemera.AuthTest do
   end
 
   test "Google identity uses subject, never automatic email linking", %{user: user} do
-    subject = Auth.google_identity(user).subject
+    subject = Auth.oauth_identity(user, "google").subject
 
     {:ok, same} =
-      Auth.google_sign_in(%{
+      Auth.oauth_sign_in("google", %{
         "sub" => subject,
         "email" => "updated@example.com",
         "email_verified" => true
       })
 
     stranger = %{"sub" => "other-subject", "email" => user.email, "email_verified" => true}
-    assert {:error, :account_not_found} = Auth.google_sign_in(stranger)
-    {:ok, other, :created} = Auth.google_sign_up(stranger)
-    assert {:ok, again, :existing} = Auth.google_sign_up(stranger)
+    assert {:error, :account_not_found} = Auth.oauth_sign_in("google", stranger)
+    {:ok, other, :created} = Auth.oauth_sign_up("google", stranger)
+    assert {:ok, again, :existing} = Auth.oauth_sign_up("google", stranger)
 
     assert same.id == user.id
-    assert Auth.google_identity(user).email == "updated@example.com"
+    assert Auth.oauth_identity(user, "google").email == "updated@example.com"
     refute other.id == user.id
     assert again.id == other.id
 
     assert {:error, _} =
-             Auth.google_sign_in(%{
+             Auth.oauth_sign_in("google", %{
                "sub" => "unverified",
                "email" => user.email,
                "email_verified" => false
@@ -73,13 +73,13 @@ defmodule Phemera.AuthTest do
   end
 
   test "keeps the Google profile photo only when Google hosts it", %{user: user} do
-    assert is_nil(Auth.google_identity(user).picture)
+    assert is_nil(Auth.oauth_identity(user, "google").picture)
     photo = "https://lh3.googleusercontent.com/a/photo=s96-c"
-    subject = Auth.google_identity(user).subject
+    subject = Auth.oauth_identity(user, "google").subject
     claims = %{"sub" => subject, "email" => user.email, "email_verified" => true}
 
-    {:ok, _} = Auth.google_sign_in(Map.put(claims, "picture", photo))
-    assert Auth.google_identity(user).picture == photo
+    {:ok, _} = Auth.oauth_sign_in("google", Map.put(claims, "picture", photo))
+    assert Auth.oauth_identity(user, "google").picture == photo
 
     for url <- [
           "http://lh3.googleusercontent.com/a/photo",
@@ -87,8 +87,8 @@ defmodule Phemera.AuthTest do
           "javascript:alert(1)",
           42
         ] do
-      {:ok, _} = Auth.google_sign_in(Map.put(claims, "picture", url))
-      assert is_nil(Auth.google_identity(user).picture)
+      {:ok, _} = Auth.oauth_sign_in("google", Map.put(claims, "picture", url))
+      assert is_nil(Auth.oauth_identity(user, "google").picture)
     end
   end
 
@@ -101,29 +101,101 @@ defmodule Phemera.AuthTest do
     assert is_nil(ada.email)
 
     taken = %{
-      "sub" => Auth.google_identity(user).subject,
+      "sub" => Auth.oauth_identity(user, "google").subject,
       "email" => "x@example.com",
       "email_verified" => true
     }
 
-    assert {:error, :identity_taken} = Auth.link_google(ada, taken)
+    assert {:error, :identity_taken} = Auth.link_oauth(ada, "google", taken)
     fresh = %{"sub" => "ada-google", "email" => "ada@example.com", "email_verified" => true}
-    assert {:ok, %Identity{}} = Auth.link_google(ada, fresh)
+    assert {:ok, %Identity{}} = Auth.link_oauth(ada, "google", fresh)
     assert Repo.reload!(ada).email == "ada@example.com"
-    assert Auth.google_matches?(ada, fresh)
-    refute Auth.google_matches?(ada, taken)
-    assert {:ok, %{id: ada_id}} = Auth.google_sign_in(fresh)
+    assert Auth.oauth_matches?(ada, "google", fresh)
+    refute Auth.oauth_matches?(ada, "google", taken)
+    assert {:ok, %{id: ada_id}} = Auth.oauth_sign_in("google", fresh)
     assert ada_id == ada.id
 
     other = %{fresh | "sub" => "ada-other"}
-    assert {:error, :already_linked} = Auth.link_google(ada, other)
+    assert {:error, :already_linked} = Auth.link_oauth(ada, "google", other)
+  end
+
+  test "GitHub authorization asks for email access with PKCE and state" do
+    config = Keyword.merge(Auth.oauth_config("github"), client_id: "id", client_secret: "secret")
+    {:ok, %{url: url, session_params: params}} = Assent.Strategy.Github.authorize_url(config)
+    uri = URI.parse(url)
+    query = URI.decode_query(uri.query)
+
+    assert uri.host == "github.com"
+    assert query["scope"] == "user:email"
+    assert query["redirect_uri"] == Auth.origin() <> "/auth/github/callback"
+    assert query["code_challenge_method"] == "S256"
+    assert query["state"] == params.state
+    assert is_binary(params.code_verifier)
+    refute Map.has_key?(query, "nonce")
+    refute Map.has_key?(query, "prompt")
+
+    link = Keyword.merge(Auth.oauth_config("github", :link), client_id: "id", client_secret: "s")
+    {:ok, %{url: url}} = Assent.Strategy.Github.authorize_url(link)
+    assert URI.decode_query(URI.parse(url).query)["prompt"] == "select_account"
+  end
+
+  test "GitHub identities use the numeric account id, apart from Google's", %{user: user} do
+    claims = %{
+      "sub" => 583_231,
+      "name" => nil,
+      "preferred_username" => "octocat",
+      "email" => "octocat@example.com",
+      "email_verified" => true,
+      "picture" => "https://avatars.githubusercontent.com/u/583231?v=4"
+    }
+
+    assert {:error, :account_not_found} = Auth.oauth_sign_in("github", claims)
+    {:ok, octocat, :created} = Auth.oauth_sign_up("github", claims)
+    identity = Auth.oauth_identity(octocat, "github")
+
+    assert octocat.name == "octocat"
+    assert identity.subject == "583231"
+    assert identity.picture == claims["picture"]
+    refute Auth.oauth_identity(octocat, "google")
+    assert {:ok, %{id: id}} = Auth.oauth_sign_in("github", claims)
+    assert id == octocat.id
+
+    google = %{claims | "sub" => Auth.oauth_identity(user, "google").subject}
+    assert {:error, :account_not_found} = Auth.oauth_sign_in("github", google)
+
+    for url <- [
+          "https://raw.githubusercontent.com/octocat/avatar.png",
+          "https://lh3.googleusercontent.com/a/photo"
+        ] do
+      {:ok, _} = Auth.oauth_sign_in("github", %{claims | "picture" => url})
+      refute Auth.oauth_identity(octocat, "github").picture
+    end
+
+    assert {:error, :unverified_email} =
+             Auth.oauth_sign_in("github", %{claims | "email_verified" => false})
+
+    assert {:error, :unverified_email} = Auth.oauth_sign_in("github", %{claims | "email" => nil})
+  end
+
+  test "an account can connect both Google and GitHub", %{user: user} do
+    github = %{"sub" => 42, "email" => "person@example.com", "email_verified" => true}
+
+    assert {:ok, %Identity{provider: "github"}} = Auth.link_oauth(user, "github", github)
+    assert Auth.oauth_matches?(user, "github", github)
+    refute Auth.oauth_matches?(user, "google", github)
+    assert {:ok, %{id: id}} = Auth.oauth_sign_in("github", github)
+    assert id == user.id
+
+    assert {:ok, _} = Auth.unlink_oauth(user, "google")
+    assert {:error, :last_sign_in_method} = Auth.unlink_oauth(user, "github")
+    assert {:error, :not_found} = Auth.unlink_oauth(user, "google")
   end
 
   test "never removes the last way to sign in", %{user: user, key: key} do
-    assert {:error, :last_sign_in_method} = Auth.unlink_google(user)
+    assert {:error, :last_sign_in_method} = Auth.unlink_oauth(user, "google")
     {challenge, _} = Auth.registration_options(user)
     {:ok, passkey} = Auth.register(user, Key.registration(key, challenge), challenge)
-    assert {:ok, _} = Auth.unlink_google(user)
+    assert {:ok, _} = Auth.unlink_oauth(user, "google")
     assert {:error, :last_sign_in_method} = Auth.delete_passkey(user, passkey.id)
     assert {:error, :not_found} = Auth.delete_passkey(user, "missing")
     assert Repo.get(Passkey, passkey.id)
@@ -150,7 +222,7 @@ defmodule Phemera.AuthTest do
     assert {:error, :invalid_name} = Auth.rename_passkey(user, synced.id, " ")
 
     {:ok, other, :created} =
-      Auth.google_sign_up(%{
+      Auth.oauth_sign_up("google", %{
         "sub" => "other",
         "email" => "o@example.com",
         "email_verified" => true
@@ -226,7 +298,7 @@ defmodule Phemera.AuthTest do
     assert {:error, _} = Auth.register(user, payload, challenge)
 
     {:ok, other, :created} =
-      Auth.google_sign_up(%{
+      Auth.oauth_sign_up("google", %{
         "sub" => "other",
         "email" => "other@example.com",
         "email_verified" => true
@@ -238,6 +310,16 @@ defmodule Phemera.AuthTest do
 
     assert {:error, :unknown_credential} =
              Auth.authenticate(Key.assertion(key, user, challenge), challenge)
+  end
+
+  test "a passkey made on the website signs in on the backoffice too", %{user: user, key: key} do
+    {registration, _} = Auth.registration_options(user)
+    {:ok, _} = Auth.register(user, Key.registration(key, registration), registration)
+    {challenge, _} = Auth.authentication_options()
+
+    assertion = Key.assertion(key, user, challenge, origin: Auth.backoffice_origin())
+    assert {:ok, signed_in} = Auth.authenticate(assertion, challenge)
+    assert signed_in.id == user.id
   end
 
   test "rejects registration without verification or from another origin", %{user: user, key: key} do
@@ -305,7 +387,7 @@ defmodule Phemera.AuthTest do
   end
 
   defp google_config do
-    Auth.google_config()
+    Auth.oauth_config("google")
     |> Keyword.merge(
       client_id: "test-client",
       client_secret: "test-secret",

@@ -1,7 +1,7 @@
 defmodule Phemera.Mailer do
   @moduledoc """
-  Outgoing email. Production delivers straight to each recipient's mail server
-  (see `Phemera.Mailer.DirectAdapter`); development keeps messages in memory
+  Outgoing email. Production sends through Cloudflare Email Sending (see
+  `Phemera.Mailer.CloudflareAdapter`); development keeps messages in memory
   for the `/dev/mailbox` preview, and tests use `Swoosh.Adapters.Test`.
   """
   use Swoosh.Mailer, otp_app: :phemera
@@ -9,9 +9,8 @@ defmodule Phemera.Mailer do
   require Logger
 
   @doc """
-  Sends without blocking the request. Direct delivery can take several seconds
-  while the recipient's server is looked up and contacted, so callers always
-  get a link they can share by hand as well.
+  Sends without blocking the request. Delivery is a network round trip that
+  can fail, so callers always get a link they can share by hand as well.
   """
   @spec deliver_later(Swoosh.Email.t()) :: :ok
   def deliver_later(email) do

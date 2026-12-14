@@ -52,7 +52,6 @@ defmodule Phemera.Uploads do
     end
   end
 
-  # Screening runs before the multipart commit, so a match never becomes a readable object.
   defp finish(transfer, parts, signals) do
     case Moderation.screen_upload(transfer, signals) do
       :ok -> store(transfer, parts)
@@ -61,7 +60,6 @@ defmodule Phemera.Uploads do
   end
 
   defp block(transfer) do
-    # Best effort: the bucket lifecycle removes anything a failed cleanup leaves behind.
     if transfer.upload_id,
       do: Multipart.abort(transfer),
       else: ObjectStore.delete(transfer.r2_key)
@@ -78,9 +76,20 @@ defmodule Phemera.Uploads do
         :ok -> :ok
         {:error, reason} -> Repo.rollback(reason)
       end
+    else
+      check_stored_size(transfer)
     end
 
     update(transfer, %{status: "uploaded"})
+  end
+
+  defp check_stored_size(transfer) do
+    case ObjectStore.stored_size(transfer.r2_key) do
+      {:ok, size} when size == transfer.byte_size -> :ok
+      {:ok, _other_size} -> Repo.rollback(:size_mismatch)
+      {:error, :not_found} -> Repo.rollback(:size_mismatch)
+      {:error, _reason} -> Repo.rollback(:storage_unavailable)
+    end
   end
 
   def abort(sender, id) do

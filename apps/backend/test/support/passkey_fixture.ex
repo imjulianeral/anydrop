@@ -77,7 +77,7 @@ defmodule Phemera.PasskeyFixture do
       Jason.encode!(%{
         type: type,
         challenge: encode(challenge.bytes),
-        origin: Keyword.get(options, :origin, challenge.origin),
+        origin: Keyword.get(options, :origin, challenge.origin |> List.wrap() |> hd()),
         crossOrigin: Keyword.get(options, :cross_origin, false)
       })
 

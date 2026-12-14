@@ -39,6 +39,20 @@ defmodule PhemeraWeb.AccountDeviceController do
     end
   end
 
+  @doc "Creates an assistant's device and returns its token, this once."
+  def create_assistant(conn, params) do
+    user = conn.assigns.current_user
+
+    with :ok <- Phemera.Auth.Throttle.hit("assistants:" <> user.id, 10, 3600),
+         {:ok, device, token} <- DeviceOwnership.create_assistant(user, params["name"]) do
+      conn
+      |> put_status(:created)
+      |> json(%{device: DeviceOwnership.device_json(device), token: token})
+    else
+      {:error, reason} -> error(conn, reason)
+    end
+  end
+
   def create_claim(conn, params) do
     case DeviceOwnership.request_claim(
            conn.assigns.current_user,
@@ -67,6 +81,8 @@ defmodule PhemeraWeb.AccountDeviceController do
   defp device_response({:error, reason}, conn), do: error(conn, reason)
 
   @doc false
+  def error(conn, {:plan_limit, reason}), do: ControllerHelpers.plan_limit(conn, reason)
+
   def error(conn, reason) do
     {status, message} = message(reason)
     ControllerHelpers.error(conn, status, message)

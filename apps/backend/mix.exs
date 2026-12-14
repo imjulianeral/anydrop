@@ -25,16 +25,16 @@ defmodule Phemera.MixProject do
 
   defp deps do
     [
-      {:assent, "~> 0.3.1"},
-      {:bandit, "~> 1.8"},
-      {:certifi, "~> 2.15"},
-      {:ecto_sql, "~> 3.13"},
-      {:gen_smtp, "~> 1.2"},
+      {:argon2_elixir, "~> 4.1"},
+      {:assent, "~> 0.4.0"},
+      {:bandit, "~> 1.14"},
+      {:certifi, "~> 2.18"},
+      {:ecto_sql, "~> 3.14"},
       {:jason, "~> 1.4"},
-      {:phoenix, "~> 1.8.1"},
+      {:phoenix, "~> 1.8.16"},
       {:phoenix_ecto, "~> 4.7"},
       {:postgrex, ">= 0.0.0"},
-      {:swoosh, "~> 1.17"},
+      {:swoosh, "~> 1.29"},
       {:ssl_verify_fun, "~> 1.1"},
       {:websock_adapter, "~> 0.6"},
       {:wax_, "~> 0.7.0"}

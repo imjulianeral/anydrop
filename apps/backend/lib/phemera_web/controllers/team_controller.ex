@@ -72,15 +72,20 @@ defmodule PhemeraWeb.TeamController do
     ControllerHelpers.error(conn, status, message)
   end
 
-  defp message(:not_enterprise),
-    do: {:forbidden, "Teams are part of the enterprise plan."}
+  defp message(:plan_required),
+    do: {:payment_required, "Teams are part of the Team and Multi Team plans."}
 
   defp message(:forbidden), do: {:forbidden, "Only the team owner can do that."}
   defp message(:not_found), do: {:not_found, "Not found."}
   defp message(:invalid_name), do: {:unprocessable_entity, "Enter a name up to 80 characters."}
   defp message(:invalid_email), do: {:unprocessable_entity, "Enter a valid email address."}
   defp message(:already_member), do: {:conflict, "That person is already on the team."}
-  defp message(:team_full), do: {:conflict, "This team has reached its member limit."}
+
+  defp message({:team_full, seats}),
+    do:
+      {:payment_required,
+       "Your plan has #{seats} seats, counting pending invitations. Upgrade or remove someone first."}
+
   defp message(:already_in_team), do: {:conflict, "You're already on a team. Leave it first."}
 
   defp message(:owner_cannot_leave),

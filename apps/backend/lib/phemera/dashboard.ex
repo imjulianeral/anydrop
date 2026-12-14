@@ -1,7 +1,8 @@
 defmodule Phemera.Dashboard do
   @moduledoc """
   Numbers behind the dashboard: link activity from the daily usage counters,
-  saved devices, and team figures for enterprise members.
+  who opened the links (see `Phemera.Audience`), saved devices, and team
+  figures for enterprise members.
 
   Scope decides which devices count. A guest sees the device they are on; a
   signed-in person sees every device saved to their account; `scope=team` adds
@@ -11,6 +12,7 @@ defmodule Phemera.Dashboard do
 
   alias Phemera.Accounts
   alias Phemera.Accounts.Device
+  alias Phemera.Audience
   alias Phemera.Auth.User
   alias Phemera.DeviceOwnership
   alias Phemera.Repo
@@ -22,9 +24,9 @@ defmodule Phemera.Dashboard do
 
   @ranges [7, 30, 90, 365]
   @default_range 30
-  # A full heat calendar: 53 Monday-first weeks.
   @year_days 371
   @kinds ~w(url text file)
+  @top_links 100
 
   @spec build(Device.t(), User.t() | nil, map()) :: map()
   def build(device, user, params) do
@@ -52,7 +54,28 @@ defmodule Phemera.Dashboard do
       nearby: nearby(current),
       devices: user && devices(user),
       team: if(scope == "team", do: team(membership)),
+      audience: audience(device_ids, previous_start, start, today),
       links: device_ids |> Sharing.list_short_links() |> Enum.map(&Sharing.short_link_json/1)
+    }
+  end
+
+  defp audience(device_ids, previous_start, start, today) do
+    previous = Audience.links(device_ids, previous_start, Date.add(start, -1))
+
+    links =
+      device_ids
+      |> Audience.links(start, today)
+      |> Map.values()
+      |> Enum.map(fn link ->
+        Map.put(link, :previous_opens, get_in(previous, [link.code, :opens]) || 0)
+      end)
+      |> Enum.sort_by(&{-&1.opens, -&1.visitors, &1.code})
+      |> Enum.take(@top_links)
+
+    %{
+      daily: Audience.daily(device_ids, previous_start, today),
+      breakdown: Audience.breakdown(device_ids, start, today),
+      links: links
     }
   end
 
@@ -86,8 +109,6 @@ defmodule Phemera.Dashboard do
     end
   end
 
-  # The current device counts toward the account unless it belongs to someone
-  # else: signing in on a friend's device shouldn't pull in their links.
   defp own_device_ids(device, user) do
     owned = user |> DeviceOwnership.list_owned() |> Enum.map(& &1.id)
 
@@ -209,7 +230,6 @@ defmodule Phemera.Dashboard do
     }
   end
 
-  # Cumulative member count on each day someone joined, ending today.
   defp growth(members) do
     points =
       members

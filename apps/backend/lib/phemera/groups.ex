@@ -21,7 +21,18 @@ defmodule Phemera.Groups do
 
   def get(_device, _id), do: nil
 
+  defp plan(device) do
+    case Phemera.Plans.check_feature(Phemera.Plans.for_device(device), :groups) do
+      :ok -> :ok
+      {:error, reason} -> {:error, {:plan_limit, reason}}
+    end
+  end
+
   def create(device, params) do
+    with :ok <- plan(device), do: insert(device, params)
+  end
+
+  defp insert(device, params) do
     Repo.transaction(fn ->
       ids = validate_members(device, Map.get(params, "member_ids", []), [device.id])
       group = %Group{id: Ecto.UUID.generate(), owner_id: device.id}
@@ -33,6 +44,10 @@ defmodule Phemera.Groups do
   end
 
   def update(device, id, params) do
+    with :ok <- plan(device), do: change(device, id, params)
+  end
+
+  defp change(device, id, params) do
     Repo.transaction(fn ->
       group = lock(id)
       if group.owner_id != device.id, do: Repo.rollback(:not_found)

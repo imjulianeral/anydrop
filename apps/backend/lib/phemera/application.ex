@@ -11,15 +11,15 @@ defmodule Phemera.Application do
         {Phoenix.PubSub, name: Phemera.PubSub},
         {Task.Supervisor, name: Phemera.TaskSupervisor},
         PhemeraWeb.Endpoint
-      ] ++ hash_list_sync()
+      ] ++ background_jobs()
 
     Supervisor.start_link(children, strategy: :one_for_one, name: Phemera.Supervisor)
   end
 
-  defp hash_list_sync do
+  defp background_jobs do
     if Application.get_env(:phemera, :environment) == :test,
       do: [],
-      else: [Phemera.Moderation.Sync]
+      else: [Phemera.Moderation.Sync, Phemera.Expiry]
   end
 
   @impl true

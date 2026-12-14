@@ -10,6 +10,8 @@ defmodule PhemeraWeb.SecretsTest do
     {:ok, token, device} =
       Accounts.create_session(%{"id" => Ecto.UUID.generate()}, "secrets-test")
 
+    device = Phemera.PlanFixture.on_plan(device, "enterprise")
+
     secret = %{
       "version" => 1,
       "kdf" => "argon2id",
@@ -51,6 +53,8 @@ defmodule PhemeraWeb.SecretsTest do
   test "preserves Secrets in device history and event payloads", %{device: device, secret: secret} do
     {:ok, _token, recipient} =
       Accounts.create_session(%{"id" => Ecto.UUID.generate()}, "secrets-test")
+
+    device = Phemera.PlanFixture.on_plan(device, "enterprise")
 
     body = Base.encode64(:crypto.strong_rand_bytes(32))
 
@@ -303,11 +307,12 @@ defmodule PhemeraWeb.SecretsTest do
         "secret" => secret
       })
 
+    :ok = Phemera.UploadFixture.store(transfer)
     {:ok, transfer} = Sharing.complete_transfer(device, transfer.id)
     {:ok, link} = Sharing.mint_short_link(device, transfer)
 
     assert conn |> get("/api/v1/short_links/#{link.code}/download") |> redirected_to() =~
-             "download=1"
+             "/api/v1/local_blobs/"
 
     assert Repo.get!(Phemera.Sharing.ShortLink, link.code).download_count == 1
     public = conn |> get("/api/v1/short_links/#{link.code}") |> json_response(200)

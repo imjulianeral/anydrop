@@ -1,12 +1,11 @@
 defmodule PhemeraWeb.Internal.ExpireController do
   use PhemeraWeb, :controller
 
-  alias Phemera.Sharing
   alias PhemeraWeb.Plugs.AuthenticateDevice
 
   def create(conn, _params) do
     if authorized?(conn) do
-      :ok = Sharing.expire_stale()
+      :ok = Phemera.Expiry.run()
       json(conn, %{ok: true})
     else
       ControllerHelpers.error(conn, :unauthorized, "unauthorized")

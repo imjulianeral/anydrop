@@ -2,8 +2,6 @@ defmodule Phemera.Repo.Migrations.CreateUsageDaily do
   use Ecto.Migration
 
   def up do
-    # Daily counters that outlive the links they describe: counts only, no
-    # content, names or URLs.
     create table(:usage_daily, primary_key: false) do
       add :device_id, references(:devices, type: :string, on_delete: :delete_all),
         primary_key: true
@@ -19,7 +17,6 @@ defmodule Phemera.Repo.Migrations.CreateUsageDaily do
 
     flush()
 
-    # Keep the history of links that are still live today.
     execute("""
     INSERT INTO usage_daily (device_id, day, kind, metric, count)
     SELECT link.device_id,

@@ -1,6 +1,7 @@
 defmodule PhemeraWeb.Api.V1.ShortLinkController do
   use PhemeraWeb, :controller
 
+  alias Phemera.CustomDomains
   alias Phemera.LinkDesigns
   alias Phemera.Sharing
 
@@ -27,6 +28,9 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
 
       {:error, :code_allocation_failed} ->
         ControllerHelpers.error(conn, :service_unavailable, "could not allocate short code")
+
+      {:error, {:plan_limit, reason}} ->
+        ControllerHelpers.plan_limit(conn, reason)
     end
   end
 
@@ -53,49 +57,50 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
     end
   end
 
-  def show(conn, %{"id" => code}) do
-    case Sharing.get_live_short_link(code) do
-      %Sharing.ShortLink{password_verifier: verifier} = link when is_binary(verifier) ->
+  def show(conn, %{"id" => code} = params) do
+    case live_link_here(conn, code) do
+      {:ok, %Sharing.ShortLink{password_verifier: verifier} = link} when is_binary(verifier) ->
         json(conn, %{short_link: public_json(link, reveal: false)})
 
-      nil ->
-        ControllerHelpers.error(conn, :not_found, "not found")
-
-      _link ->
-        case Sharing.consume_short_link(code, "view") do
+      {:ok, _link} ->
+        case Sharing.consume_short_link(code, "view", visit(conn, params)) do
           {:error, :not_found} ->
             ControllerHelpers.error(conn, :not_found, "not found")
 
           {:ok, link} ->
             json(conn, %{short_link: public_json(link)})
         end
+
+      error ->
+        not_found(conn, error)
     end
   end
 
   def unlock(conn, %{"id" => code} = params) do
     password = params |> Map.get("password", "") |> to_string()
 
-    case Sharing.unlock_short_link(code, password) do
-      {:ok, link} ->
-        json(conn, %{short_link: public_json(link)})
+    with {:ok, _link} <- live_link_here(conn, code) do
+      case Sharing.unlock_short_link(code, password, visit(conn, params)) do
+        {:ok, link} ->
+          json(conn, %{short_link: public_json(link)})
 
-      {:error, :not_found} ->
-        ControllerHelpers.error(conn, :not_found, "not found")
+        {:error, :not_found} ->
+          ControllerHelpers.error(conn, :not_found, "not found")
 
-      {:error, :invalid_password} ->
-        ControllerHelpers.error(conn, :unauthorized, "incorrect password")
+        {:error, :invalid_password} ->
+          ControllerHelpers.error(conn, :unauthorized, "incorrect password")
 
-      {:error, :not_protected} ->
-        ControllerHelpers.error(conn, :unprocessable_entity, "this link has no password")
+        {:error, :not_protected} ->
+          ControllerHelpers.error(conn, :unprocessable_entity, "this link has no password")
+      end
+    else
+      error -> not_found(conn, error)
     end
   end
 
   def download(conn, %{"id" => code} = params) do
-    case Sharing.get_live_short_link(code) do
-      nil ->
-        ControllerHelpers.error(conn, :not_found, "not found")
-
-      link ->
+    case live_link_here(conn, code) do
+      {:ok, link} ->
         if Sharing.short_link_download_allowed?(link, Map.get(params, "token")) do
           case Sharing.consume_short_link(code, "download") do
             {:ok, %{transfer: %{r2_key: key, filename: filename}}} ->
@@ -107,10 +112,31 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
         else
           ControllerHelpers.error(conn, :unauthorized, "password required")
         end
+
+      error ->
+        not_found(conn, error)
     end
   end
 
-  # What a recipient sees, dressed in the sender's page design when there is one.
+  defp live_link_here(conn, code) do
+    origin = conn |> get_req_header("origin") |> List.first()
+
+    with %Sharing.ShortLink{} = link <- Sharing.get_live_short_link(code),
+         :ok <- CustomDomains.allowed?(link, origin) do
+      {:ok, link}
+    else
+      nil -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  defp not_found(conn, {:error, {:moved, url}}),
+    do: conn |> put_status(:not_found) |> json(%{error: "not found", redirect: url})
+
+  defp not_found(conn, _error), do: ControllerHelpers.error(conn, :not_found, "not found")
+
+  defp visit(conn, params), do: PhemeraWeb.Visit.from_conn(conn, params, referrer: :param)
+
   defp public_json(link, opts \\ []) do
     design = LinkDesigns.for_device_id(link.device_id)
 

@@ -24,7 +24,6 @@ defmodule Phemera.Repo.Migrations.CreateTeams do
       timestamps(type: :utc_datetime_usec, updated_at: false)
     end
 
-    # One team per person keeps "my team" unambiguous in the app.
     create unique_index(:team_members, [:user_id])
 
     create table(:team_invitations, primary_key: false) do

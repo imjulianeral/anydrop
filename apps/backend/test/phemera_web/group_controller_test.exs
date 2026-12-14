@@ -266,6 +266,11 @@ defmodule PhemeraWeb.GroupControllerTest do
     assert payload["upload"]["type"] == "single"
     id = payload["transfer"]["id"]
 
+    assert build_conn()
+           |> put_req_header("content-type", "application/octet-stream")
+           |> put(payload["upload"]["url"], :binary.copy(<<1>>, 100))
+           |> response(201)
+
     completed =
       request(c.owner_token, :post, "/api/v1/transfers/#{id}/complete", %{
         "signals" => SignalsFixture.signals()

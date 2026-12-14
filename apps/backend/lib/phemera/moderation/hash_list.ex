@@ -10,7 +10,6 @@ defmodule Phemera.Moderation.HashList do
   alias Phemera.Repo
   alias Phemera.Time
 
-  # Meta's recommended PDQ match threshold for 256-bit hashes.
   @pdq_threshold 31
   @batch_size 5_000
   @digest_bytes %{"md5" => 16, "sha256" => 32, "pdq" => 32}
@@ -34,10 +33,14 @@ defmodule Phemera.Moderation.HashList do
   def match(%Signals{} = signals), do: match_exact(signals) || match_pdq(signals.pdq)
 
   defp match_exact(signals) do
+    md5s = [signals.md5 | Enum.map(signals.members, & &1.md5)]
+    sha256s = [signals.sha256 | Enum.map(signals.members, & &1.sha256)]
+
     from(signal in "hash_signals",
       where:
-        (signal.signal_type == "md5" and signal.digest == type(^signals.md5, :binary)) or
-          (signal.signal_type == "sha256" and signal.digest == type(^signals.sha256, :binary)),
+        (signal.signal_type == "md5" and signal.digest in type(^md5s, {:array, :binary})) or
+          (signal.signal_type == "sha256" and
+             signal.digest in type(^sha256s, {:array, :binary})),
       select: ^selected(),
       limit: 1
     )

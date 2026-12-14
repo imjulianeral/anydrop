@@ -9,7 +9,7 @@ defmodule PhemeraWeb.AuthControllerTest do
     Plug.CSRFProtection.delete_csrf_token()
 
     {:ok, user, :created} =
-      Auth.google_sign_up(%{
+      Auth.oauth_sign_up("google", %{
         "sub" => Ecto.UUID.generate(),
         "email" => "person@example.com",
         "email_verified" => true
@@ -57,6 +57,49 @@ defmodule PhemeraWeb.AuthControllerTest do
     refute get_session(result, :account_token)
     result = result |> recycle() |> get("/auth/session")
     assert json_response(result, 200)["error"] =~ "Google sign-in failed"
+  end
+
+  test "GitHub has its own routes and challenge", %{browser: conn, csrf: csrf, user: user} do
+    assert %{"google_enabled" => _, "github_enabled" => false} = json_response(conn, 200)
+
+    assert %{"error" => "GitHub sign-in is not configured" <> _} =
+             request(conn, csrf, :post, "/auth/github", %{"intent" => "sign_in"})
+             |> json_response(503)
+
+    token = Auth.issue_token("google", nil, %{intent: :sign_in, session_params: %{state: "s"}})
+
+    result =
+      build_conn()
+      |> init_test_session(auth_challenge: token)
+      |> get("/auth/github/callback?code=untrusted&state=s")
+
+    assert redirected_to(result) == Auth.origin() <> "/"
+    result = result |> recycle() |> get("/auth/session")
+    assert json_response(result, 200)["error"] =~ "GitHub sign-in failed"
+
+    {:ok, _} =
+      Auth.link_oauth(user, "github", %{
+        "sub" => 7,
+        "email" => "person@example.com",
+        "email_verified" => true,
+        "picture" => "https://avatars.githubusercontent.com/u/7?v=4"
+      })
+
+    token = Auth.issue_token("session", user.id)
+    signed_in = build_conn() |> init_test_session(account_token: token) |> get("/auth/session")
+    body = json_response(signed_in, 200)
+
+    assert body["user"]["github"] == %{
+             "email" => "person@example.com",
+             "picture" => "https://avatars.githubusercontent.com/u/7?v=4"
+           }
+
+    assert request(signed_in, body["csrf_token"], :delete, "/auth/github") |> json_response(200)
+    refute Auth.oauth_identity(user, "github")
+
+    assert %{"code" => "last_sign_in_method"} =
+             request(signed_in, body["csrf_token"], :delete, "/auth/google")
+             |> json_response(409)
   end
 
   test "a challenge from another browser cannot authenticate", %{

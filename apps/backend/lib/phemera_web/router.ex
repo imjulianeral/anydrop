@@ -17,9 +17,21 @@ defmodule PhemeraWeb.Router do
     post "/logout", AuthController, :logout
     patch "/profile", AuthController, :update_profile
     delete "/account", AuthController, :delete_account
-    post "/google", AuthController, :google
-    get "/google/callback", AuthController, :callback
-    delete "/google", AuthController, :unlink_google
+    post "/google", AuthController, :oauth, assigns: %{provider: "google"}
+    get "/google/callback", AuthController, :callback, assigns: %{provider: "google"}
+    delete "/google", AuthController, :unlink_oauth, assigns: %{provider: "google"}
+    post "/github", AuthController, :oauth, assigns: %{provider: "github"}
+    get "/github/callback", AuthController, :callback, assigns: %{provider: "github"}
+    delete "/github", AuthController, :unlink_oauth, assigns: %{provider: "github"}
+    post "/email/signup", AuthController, :email_signup
+    post "/email/signin", AuthController, :email_signin
+    post "/email/confirmation", AuthController, :confirm_email
+    post "/email/confirmation/resend", AuthController, :resend_confirmation
+    post "/password/reset/request", AuthController, :request_password_reset
+    post "/password/reset", AuthController, :reset_password
+    post "/password/verify", AuthController, :verify_password
+    put "/password", AuthController, :set_password
+    delete "/password", AuthController, :delete_password
     post "/passkeys/signup/options", AuthController, :signup_options
     post "/passkeys/signup", AuthController, :signup
     post "/passkeys/authentication/options", AuthController, :authentication_options
@@ -33,6 +45,7 @@ defmodule PhemeraWeb.Router do
 
     get "/devices", AccountDeviceController, :index
     post "/devices/current", AccountDeviceController, :save_current
+    post "/devices/assistants", AccountDeviceController, :create_assistant
     post "/devices/claims", AccountDeviceController, :create_claim
     delete "/devices/claims/:id", AccountDeviceController, :cancel_claim
     patch "/devices/:id", AccountDeviceController, :update
@@ -45,6 +58,21 @@ defmodule PhemeraWeb.Router do
     delete "/link_design", LinkDesignController, :delete
     put "/link_design/:slot", LinkDesignController, :put_image
     delete "/link_design/:slot", LinkDesignController, :delete_image
+
+    get "/custom_domains", CustomDomainController, :show
+    post "/custom_domains", CustomDomainController, :create
+    put "/custom_domains/:hostname/primary", CustomDomainController, :primary
+    delete "/custom_domains/:hostname", CustomDomainController, :delete
+
+    get "/billing", BillingController, :show
+    post "/billing/checkout", BillingController, :checkout
+    post "/billing/portal", BillingController, :portal
+    post "/billing/cancel", BillingController, :cancel
+    put "/billing/extra_domains", BillingController, :extra_domains
+
+    get "/backoffice/operator", BackofficeController, :operator
+    get "/backoffice/overview", BackofficeController, :overview
+    get "/backoffice/users", BackofficeController, :users
 
     get "/team", TeamController, :show
     post "/team", TeamController, :create
@@ -68,9 +96,8 @@ defmodule PhemeraWeb.Router do
   end
 
   get "/up", PhemeraWeb.HealthController, :show
+  forward "/mcp", PhemeraWeb.MCP
   get "/s/:code", PhemeraWeb.ShortLinkController, :show
-  # Link page images. The Api Worker answers these from the files bucket; this
-  # route only serves a backend running on its own.
   get "/media/*path", PhemeraWeb.LinkDesignMediaController, :show
   get "/api/v1/short_links/:id/download", PhemeraWeb.Api.V1.ShortLinkController, :download
   get "/api/v1/transfers/:id/download", PhemeraWeb.Api.V1.TransferController, :download
@@ -116,5 +143,6 @@ defmodule PhemeraWeb.Router do
   scope "/internal", PhemeraWeb.Internal do
     pipe_through :api
     post "/expire", ExpireController, :create
+    post "/billing/creem", BillingController, :creem
   end
 end

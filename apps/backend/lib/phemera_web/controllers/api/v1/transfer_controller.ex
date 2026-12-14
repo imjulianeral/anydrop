@@ -34,7 +34,7 @@ defmodule PhemeraWeb.Api.V1.TransferController do
   defp create_transfer(conn, params) do
     current_device = conn.assigns.current_device
 
-    case Sharing.create_transfer(current_device, params) do
+    case Sharing.create_transfer(current_device, params, ip: Phemera.Rooms.connecting_ip(conn)) do
       {:ok, %{kind: "text"} = transfer, recipient} ->
         :ok = Sharing.deliver_text(transfer, recipient)
 
@@ -65,10 +65,19 @@ defmodule PhemeraWeb.Api.V1.TransferController do
       {:error, :recipient_not_found} ->
         ControllerHelpers.error(conn, :not_found, "recipient not found")
 
+      {:error, {:plan_limit, reason}} ->
+        conn
+        |> put_status(limit_status(reason))
+        |> json(%{error: Phemera.Plans.limit_message(reason), limit: elem(reason, 0)})
+
       {:error, %Ecto.Changeset{} = changeset} ->
         ControllerHelpers.changeset_error(conn, changeset)
     end
   end
+
+  defp limit_status({:file_too_large, _max, _plan}), do: :request_entity_too_large
+  defp limit_status({:daily_limit, _cap, _plan}), do: :too_many_requests
+  defp limit_status(_reason), do: :payment_required
 
   def show(conn, %{"id" => id}) do
     current_device = conn.assigns.current_device
@@ -159,6 +168,9 @@ defmodule PhemeraWeb.Api.V1.TransferController do
       end
     end
   end
+
+  defp short_link_error(conn, {:plan_limit, reason}),
+    do: ControllerHelpers.plan_limit(conn, reason)
 
   defp short_link_error(conn, %Ecto.Changeset{} = changeset),
     do: ControllerHelpers.changeset_error(conn, changeset)

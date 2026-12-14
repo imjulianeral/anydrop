@@ -72,16 +72,42 @@ config :phemera,
   allowed_origins: System.get_env("ALLOWED_ORIGINS", ""),
   expire_secret: unwrap_redacted.(System.get_env("EXPIRE_SECRET")),
   r2: r2,
+  cloudflare:
+    if(config_env() == :test,
+      do: %{},
+      else: %{
+        api_token: unwrap_redacted.(System.get_env("CLOUDFLARE_API_TOKEN")),
+        zone_id: System.get_env("CLOUDFLARE_ZONE_ID"),
+        zone_name: System.get_env("CLOUDFLARE_ZONE_NAME"),
+        target: System.get_env("CUSTOM_DOMAIN_TARGET")
+      }
+    ),
+  creem:
+    if(config_env() == :test,
+      do: %{},
+      else: %{
+        api_key: unwrap_redacted.(System.get_env("CREEM_API_KEY")),
+        api_url: System.get_env("CREEM_API_URL"),
+        products:
+          case System.get_env("CREEM_PRODUCTS") do
+            products when products in [nil, ""] -> %{}
+            products -> Jason.decode!(products)
+          end
+      }
+    ),
+  billing_secret: unwrap_redacted.(System.get_env("BILLING_SECRET")),
   web_risk: %{api_key: unwrap_redacted.(System.get_env("WEB_RISK_API_KEY"))},
   malware_bazaar: %{auth_key: unwrap_redacted.(System.get_env("MALWARE_BAZAAR_AUTH_KEY"))}
 
 auth_origin = System.get_env("AUTH_ORIGIN", "http://localhost:3000") |> URI.decode()
 auth_uri = URI.parse(auth_origin)
 google_client_id = System.get_env("GOOGLE_CLIENT_ID") |> unwrap_redacted.()
+github_client_id = System.get_env("GITHUB_CLIENT_ID") |> unwrap_redacted.()
 
-if config_env() == :prod and not alchemy_dev? and google_client_id not in [nil, ""] and
+if config_env() == :prod and not alchemy_dev? and
+     (google_client_id not in [nil, ""] or github_client_id not in [nil, ""]) and
      auth_uri.scheme != "https" do
-  raise "Set AUTH_ORIGIN to the HTTPS website origin before enabling Google sign-in in production"
+  raise "Set AUTH_ORIGIN to the HTTPS website origin before enabling Google or GitHub sign-in in production"
 end
 
 unless auth_uri.scheme in ["http", "https"] and is_binary(auth_uri.host) and
@@ -91,12 +117,35 @@ unless auth_uri.scheme in ["http", "https"] and is_binary(auth_uri.host) and
   raise "AUTH_ORIGIN must be an HTTPS origin (HTTP is allowed on localhost) without a trailing slash"
 end
 
+backoffice_origin =
+  case System.get_env("BACKOFFICE_ORIGIN", "") |> URI.decode() do
+    "" -> if config_env() == :prod, do: nil, else: "http://localhost:3002"
+    origin -> origin
+  end
+
+if backoffice_origin do
+  backoffice_uri = URI.parse(backoffice_origin)
+
+  unless backoffice_uri.scheme in ["http", "https"] and is_binary(backoffice_uri.host) and
+           backoffice_uri.path in [nil, ""] and is_nil(backoffice_uri.query) and
+           is_nil(backoffice_uri.fragment) and is_nil(backoffice_uri.userinfo) and
+           (backoffice_uri.scheme == "https" or backoffice_uri.host in ["localhost", "127.0.0.1"]) do
+    raise "BACKOFFICE_ORIGIN must be an HTTPS origin (HTTP is allowed on localhost) without a trailing slash"
+  end
+end
+
 config :phemera, :auth,
   origin: auth_origin,
-  client_id: google_client_id,
-  client_secret: System.get_env("GOOGLE_CLIENT_SECRET") |> unwrap_redacted.()
+  backoffice_origin: backoffice_origin,
+  google: [
+    client_id: google_client_id,
+    client_secret: System.get_env("GOOGLE_CLIENT_SECRET") |> unwrap_redacted.()
+  ],
+  github: [
+    client_id: github_client_id,
+    client_secret: System.get_env("GITHUB_CLIENT_SECRET") |> unwrap_redacted.()
+  ]
 
-# Alchemy passes unset settings as "", so treat blank values as missing.
 env_present = fn name ->
   case System.get_env(name) |> unwrap_redacted.() do
     value when value in [nil, ""] -> nil
@@ -121,67 +170,23 @@ end
 if mail_address, do: config(:phemera, :mail_from, mail_address)
 
 if config_env() == :prod do
-  mail_relay = env_present.("MAIL_RELAY")
-  dkim_key = env_present.("MAIL_DKIM_PRIVATE_KEY")
+  mail_endpoint = env_present.("MAIL_ENDPOINT")
+  mail_secret = env_present.("MAIL_SECRET")
 
-  dkim =
-    if dkim_key && mail_address do
-      [
-        s: env_present.("MAIL_DKIM_SELECTOR") || "phemera",
-        d: mail_address |> elem(1) |> String.split("@") |> List.last(),
-        private_key: {:pem_plain, String.replace(dkim_key, "\\n", "\n")}
-      ]
-    end
-
-  cond do
-    is_nil(mail_address) ->
-      # Without a sender identity, log invitations instead of sending them.
-      # The team panel still shows each invitation link.
-      config :phemera, Phemera.Mailer, adapter: Swoosh.Adapters.Logger, log_full_email: true
-
-    mail_relay ->
-      # Optional escape hatch if outbound port 25 is blocked where this runs.
-      config :phemera,
-             Phemera.Mailer,
-             [
-               adapter: Swoosh.Adapters.SMTP,
-               relay: mail_relay,
-               port: env_present.("MAIL_RELAY_PORT") || "587",
-               username: env_present.("MAIL_RELAY_USERNAME"),
-               password: env_present.("MAIL_RELAY_PASSWORD"),
-               tls: :always,
-               auth: :if_available,
-               retries: 1,
-               tls_options: [
-                 verify: :verify_peer,
-                 cacerts: :public_key.cacerts_get(),
-                 server_name_indication: String.to_charlist(mail_relay),
-                 customize_hostname_check: [
-                   match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
-                 ]
-               ]
-             ] ++ if(dkim, do: [dkim: dkim], else: [])
-
-    true ->
-      config :phemera,
-             Phemera.Mailer,
-             [
-               adapter: Phemera.Mailer.DirectAdapter,
-               hostname: env_present.("MAIL_HELO_DOMAIN") || auth_uri.host,
-               port: 25,
-               tls: :if_available,
-               auth: :never,
-               retries: 1,
-               # Mail servers rarely present a certificate for their MX hostname,
-               # so server-to-server TLS here encrypts without pinning identity.
-               tls_options: [verify: :verify_none, versions: [:"tlsv1.2", :"tlsv1.3"]]
-             ] ++ if(dkim, do: [dkim: dkim], else: [])
+  if mail_address && mail_endpoint && mail_secret do
+    config :phemera, Phemera.Mailer,
+      adapter: Phemera.Mailer.CloudflareAdapter,
+      endpoint: mail_endpoint,
+      secret: mail_secret
+  else
+    config :phemera, Phemera.Mailer, adapter: Swoosh.Adapters.Logger, log_full_email: true
   end
 end
 
 config :phoenix, :filter_parameters, [
   "password",
   "token",
+  "grant",
   "secret",
   "code",
   "state",

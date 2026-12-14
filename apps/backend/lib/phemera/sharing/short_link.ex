@@ -14,6 +14,7 @@ defmodule Phemera.Sharing.ShortLink do
   schema "short_links" do
     belongs_to :device, Phemera.Accounts.Device
     belongs_to :transfer, Phemera.Sharing.Transfer
+    belongs_to :custom_domain, Phemera.CustomDomains.Domain, type: :binary_id
     has_many :events, Phemera.Sharing.LinkEvent, foreign_key: :code, references: :code
     field :target_url, :string
     field :password, :string, virtual: true
@@ -30,6 +31,7 @@ defmodule Phemera.Sharing.ShortLink do
           code: String.t() | nil,
           device_id: String.t() | nil,
           transfer_id: String.t() | nil,
+          custom_domain_id: Ecto.UUID.t() | nil,
           target_url: String.t() | nil,
           password_verifier: String.t() | nil,
           view_count: integer(),
@@ -46,6 +48,7 @@ defmodule Phemera.Sharing.ShortLink do
       :code,
       :device_id,
       :transfer_id,
+      :custom_domain_id,
       :target_url,
       :password,
       :expires_in,
@@ -54,7 +57,8 @@ defmodule Phemera.Sharing.ShortLink do
       :created_at
     ])
     |> Phemera.Sharing.Expiration.validate()
-    |> validate_required([:code, :expires_at, :created_at])
+    |> validate_required([:code, :created_at])
+    |> validate_expiry()
     |> validate_format(:code, @code)
     |> validate_length(:target_url, max: @max_url_length)
     |> validate_destination()
@@ -62,6 +66,14 @@ defmodule Phemera.Sharing.ShortLink do
     |> unique_constraint(:code, name: :short_links_pkey)
     |> foreign_key_constraint(:device_id)
     |> foreign_key_constraint(:transfer_id)
+    |> foreign_key_constraint(:custom_domain_id)
+    |> check_constraint(:expires_at, name: :short_links_permanent_urls_only)
+  end
+
+  defp validate_expiry(changeset) do
+    if get_field(changeset, :transfer_id),
+      do: validate_required(changeset, :expires_at),
+      else: changeset
   end
 
   defp validate_destination(changeset) do

@@ -3,8 +3,6 @@ defmodule PhemeraWeb.Plugs.AuthSession do
   alias Phemera.Auth
 
   @cookie "_phemera_account"
-  # Name used before the AnyShare → Phemera rename. The signed value doesn't
-  # depend on the cookie name, so an old session moves over unchanged.
   @legacy_cookie "_anyshare_account"
 
   def init(options), do: options
@@ -31,10 +29,17 @@ defmodule PhemeraWeb.Plugs.AuthSession do
       |> put_resp_header("cache-control", "no-store")
       |> rewrite_legacy_cookie(migrated?)
 
-    if conn.method in ["GET", "HEAD"] or get_req_header(conn, "origin") == [Auth.origin()] do
+    if conn.method in ["GET", "HEAD"] or trusted_origin?(conn) do
       conn
     else
       conn |> send_resp(403, "Untrusted origin") |> halt()
+    end
+  end
+
+  defp trusted_origin?(conn) do
+    case get_req_header(conn, "origin") do
+      [origin] -> origin in Auth.origins()
+      _other -> false
     end
   end
 

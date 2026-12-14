@@ -18,3 +18,7 @@ config :phoenix, :plug_init_mode, :runtime
 config :phemera, Phemera.Mailer, adapter: Swoosh.Adapters.Test
 config :phemera, mailer_async: false
 config :swoosh, :local, false
+
+config :argon2_elixir, t_cost: 1, m_cost: 8
+
+config :phemera, plan_features: :open

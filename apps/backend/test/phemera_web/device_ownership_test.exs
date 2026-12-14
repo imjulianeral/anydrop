@@ -53,7 +53,6 @@ defmodule PhemeraWeb.DeviceOwnershipTest do
     assert saved.display_name == "Work laptop"
     assert_receive {:room_event, %{type: "self_updated", device: %{display_name: "Work laptop"}}}
 
-    # The saved device stays reachable after it moves to another network.
     {:ok, _token, moved} =
       Accounts.create_session(
         %{"id" => target.id, "display_name" => "Quiet Owl"},
@@ -96,7 +95,6 @@ defmodule PhemeraWeb.DeviceOwnershipTest do
            })
            |> json_response(409)
 
-    # Signing in to your account on a friend's device never takes it over.
     assert account_request(browser, :post, "/auth/devices/current", other_token)
            |> json_response(409)
 

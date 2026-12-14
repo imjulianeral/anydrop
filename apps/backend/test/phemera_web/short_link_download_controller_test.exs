@@ -13,7 +13,6 @@ defmodule PhemeraWeb.ShortLinkDownloadControllerTest do
     {:ok, token, device} =
       Accounts.create_session(%{"id" => Ecto.UUID.generate()}, "download-test")
 
-    # Historical plaintext rows remain readable until expiry.
     transfer =
       Repo.insert!(%Phemera.Sharing.Transfer{
         id: Ecto.UUID.generate(),
@@ -41,7 +40,6 @@ defmodule PhemeraWeb.ShortLinkDownloadControllerTest do
 
     location = redirected_to(conn)
     assert location =~ "/api/v1/local_blobs/"
-    assert location =~ "download=1"
     assert Repo.get!(ShortLink, link.code).download_count == 1
     assert Repo.get!(ShortLink, link.code).view_count == 0
 

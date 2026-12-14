@@ -7,6 +7,7 @@ defmodule PhemeraWeb.Cors do
 
   @local_origins MapSet.new(["http://127.0.0.1:3000", "http://localhost:3000"])
   @website_origin ~r/^https:\/\/anyshare-website(?:-[\w-]+)?\.[\w.-]+\.workers\.dev$/u
+  @public_link_path ~r/^\/api\/v1\/short_links\/[A-Za-z0-9]+(?:\/unlock|\/download)?$/u
 
   @impl true
   def init(options), do: options
@@ -14,7 +15,13 @@ defmodule PhemeraWeb.Cors do
   @impl true
   def call(conn, _options) do
     origin = conn |> get_req_header("origin") |> List.first()
-    conn = if allowed_origin?(origin), do: put_headers(conn, origin), else: conn
+
+    conn =
+      cond do
+        is_binary(origin) and public_link_path?(conn.request_path) -> put_headers(conn, "*")
+        allowed_origin?(origin) -> put_headers(conn, origin)
+        true -> conn
+      end
 
     if conn.method == "OPTIONS" do
       conn |> send_resp(204, "") |> halt()
@@ -30,6 +37,9 @@ defmodule PhemeraWeb.Cors do
     MapSet.member?(@local_origins, origin) or origin in configured_origins() or
       Regex.match?(@website_origin, origin)
   end
+
+  @spec public_link_path?(String.t()) :: boolean()
+  def public_link_path?(path), do: Regex.match?(@public_link_path, path)
 
   defp put_headers(conn, nil), do: conn
 

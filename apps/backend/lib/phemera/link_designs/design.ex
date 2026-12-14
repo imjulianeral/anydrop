@@ -9,7 +9,6 @@ defmodule Phemera.LinkDesigns.Design do
     field :title, :string
     field :background, :string
     field :color, :string
-    # Keys of the images in the files bucket; the Api worker serves them.
     field :logo_key, :string
     field :background_image_key, :string
     timestamps(type: :utc_datetime_usec)

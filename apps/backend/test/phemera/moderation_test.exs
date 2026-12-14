@@ -62,7 +62,12 @@ defmodule Phemera.ModerationTest do
             %{"md5" => "abc", "sha256" => String.duplicate("0", 64)},
             SignalsFixture.signals(%{"sha256" => String.duplicate("z", 64)}),
             SignalsFixture.signals(%{"pdq" => [%{"hash" => "00", "quality" => 90}]}),
-            SignalsFixture.signals(%{"pdq" => "not a list"})
+            SignalsFixture.signals(%{"pdq" => "not a list"}),
+            SignalsFixture.signals(%{"members" => "not a list"}),
+            SignalsFixture.signals(%{"members" => [%{"md5" => "abc"}]}),
+            SignalsFixture.signals(%{
+              "members" => List.duplicate(SignalsFixture.signals(), 1_001)
+            })
           ] do
         assert Signals.parse(params) == {:error, :invalid_signals}
       end
@@ -83,6 +88,30 @@ defmodule Phemera.ModerationTest do
                HashList.match(signals(%{"sha256" => hex(sha256)}))
 
       assert HashList.match(signals()) == nil
+    end
+
+    test "matches the hashes of files packed into an archive" do
+      md5 = :crypto.strong_rand_bytes(16)
+      sha256 = :crypto.strong_rand_bytes(32)
+      {:ok, 1} = HashList.put_entries([{"md5", md5}], "csam", "ncmec")
+      {:ok, 1} = HashList.put_entries([{"sha256", sha256}], "malware", "malware_bazaar")
+
+      assert %{signal_type: "md5", source: "ncmec"} =
+               HashList.match(
+                 signals(%{
+                   "members" => [
+                     SignalsFixture.signals(),
+                     SignalsFixture.signals(%{"md5" => hex(md5)})
+                   ]
+                 })
+               )
+
+      assert %{signal_type: "sha256", source: "malware_bazaar"} =
+               HashList.match(
+                 signals(%{"members" => [SignalsFixture.signals(%{"sha256" => hex(sha256)})]})
+               )
+
+      assert HashList.match(signals(%{"members" => [SignalsFixture.signals()]})) == nil
     end
 
     test "matches PDQ within a Hamming distance of 31" do

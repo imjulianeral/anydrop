@@ -96,6 +96,7 @@ defmodule PhemeraWeb.ExpirationTest do
     {:ok, transfer, _} =
       Sharing.create_transfer(sender, Map.put(file_params(), "max_downloads", 1))
 
+    :ok = Phemera.UploadFixture.store(transfer)
     {:ok, transfer} = Sharing.complete_transfer(sender, transfer.id)
     {:ok, link} = Sharing.mint_short_link(sender, transfer)
 
@@ -124,6 +125,59 @@ defmodule PhemeraWeb.ExpirationTest do
     assert conn |> get("/api/v1/short_links/#{link.code}") |> json_response(404)
     assert conn |> get("/s/#{link.code}") |> response(404) == ""
     assert Sharing.list_short_links(sender) == []
+  end
+
+  test "shortened URLs can be permanent with unlimited opens", %{
+    conn: conn,
+    token: token,
+    sender: sender
+  } do
+    created =
+      conn
+      |> put_req_header("authorization", "Bearer #{token}")
+      |> post("/api/v1/short_links", %{"url" => "https://example.com", "expires_in" => "never"})
+      |> json_response(201)
+
+    assert %{"code" => code, "expires_at" => nil, "max_downloads" => nil} =
+             created["short_link"]
+
+    for _open <- 1..3 do
+      assert conn |> get("/s/#{code}") |> redirected_to() == "https://example.com"
+    end
+
+    assert conn |> get("/api/v1/short_links/#{code}") |> json_response(200)
+    assert [%ShortLink{code: ^code, expires_at: nil}] = Sharing.list_short_links(sender)
+
+    Sharing.expire_stale()
+    assert Repo.get!(ShortLink, code).view_count == 4
+  end
+
+  test "only shortened URLs can be permanent", %{sender: sender} do
+    {:ok, text, _} =
+      Sharing.create_transfer(sender, %{
+        "kind" => "text",
+        "body" => ciphertext(),
+        "secret" => secret()
+      })
+
+    changeset =
+      ShortLink.changeset(%ShortLink{}, %{
+        code: "ABCDEFG",
+        device_id: sender.id,
+        transfer_id: text.id,
+        created_at: Time.now()
+      })
+
+    refute changeset.valid?
+    assert {_message, [validation: :required]} = changeset.errors[:expires_at]
+
+    assert {:error, %Ecto.Changeset{}} =
+             Sharing.create_transfer(sender, %{
+               "kind" => "text",
+               "body" => ciphertext(),
+               "secret" => secret(),
+               "expires_in" => "never"
+             })
   end
 
   test "public messages expire after the selected number of opens", %{conn: conn, sender: sender} do
@@ -177,6 +231,7 @@ defmodule PhemeraWeb.ExpirationTest do
   } do
     params = Map.merge(file_params(), %{"recipient_id" => peer.id, "max_downloads" => 1})
     {:ok, transfer, _} = Sharing.create_transfer(sender, params)
+    :ok = Phemera.UploadFixture.store(transfer)
     {:ok, transfer} = Sharing.complete_transfer(sender, transfer.id)
     url = Sharing.transfer_json(transfer, peer, download: true).download.url
     Phoenix.PubSub.subscribe(Phemera.PubSub, "device:#{sender.id}")
@@ -186,11 +241,11 @@ defmodule PhemeraWeb.ExpirationTest do
            |> get("/api/v1/transfers/#{transfer.id}/download?token=invalid")
            |> json_response(404)
 
-    assert conn |> get(url) |> redirected_to() =~ "download=1"
+    assert conn |> get(url) |> redirected_to() =~ "/api/v1/local_blobs/"
     assert Repo.get!(Transfer, transfer.id).download_count == 0
     refute_receive {:room_event, %{type: "transfer_usage"}}
 
-    assert conn |> get("#{url}&save=1") |> redirected_to() =~ "download=1"
+    assert conn |> get("#{url}&save=1") |> redirected_to() =~ "/api/v1/local_blobs/"
     transfer_id = transfer.id
     assert_receive {:room_event, %{type: "transfer_usage", id: ^transfer_id, download_count: 1}}
     assert_receive {:room_event, %{type: "transfer_usage", id: ^transfer_id, download_count: 1}}
@@ -207,6 +262,7 @@ defmodule PhemeraWeb.ExpirationTest do
     {:ok, transfer, _} =
       Sharing.create_transfer(sender, Map.put(file_params(), "recipient_id", peer.id))
 
+    :ok = Phemera.UploadFixture.store(transfer)
     {:ok, transfer} = Sharing.complete_transfer(sender, transfer.id)
     url = Sharing.transfer_json(transfer, peer, download: true).download.url
     {:ok, link} = Sharing.mint_short_link(sender, transfer)

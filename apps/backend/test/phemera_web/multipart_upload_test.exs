@@ -64,6 +64,8 @@ defmodule PhemeraWeb.MultipartUploadTest do
     {:ok, token, sender} =
       Accounts.create_session(%{"id" => Ecto.UUID.generate()}, "multipart-test")
 
+    sender = Phemera.PlanFixture.on_plan(sender, "enterprise")
+
     {:ok, transfer, _recipient} =
       Sharing.create_transfer(sender, %{
         "kind" => "file",
@@ -179,8 +181,13 @@ defmodule PhemeraWeb.MultipartUploadTest do
       byte_size: 5 * 1024 * 1024 * 1024 - 5 * 1024 * 1024
     ]
 
-    assert %{url: url} = Phemera.ObjectStore.presign_put("transfers/single.bin", options)
+    assert %{url: url, headers: headers} =
+             Phemera.ObjectStore.presign_put("transfers/single.bin", options)
+
     assert url =~ "X-Amz-Signature="
+    query = url |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
+    assert query["X-Amz-SignedHeaders"] == "content-length;content-type;host"
+    assert headers == %{"Content-Type" => "application/octet-stream"}
 
     assert_raise ArgumentError,
                  "R2 uploads above 5 GiB minus 5 MiB require multipart upload",
@@ -190,6 +197,32 @@ defmodule PhemeraWeb.MultipartUploadTest do
                      Keyword.update!(options, :byte_size, &(&1 + 1))
                    )
                  end
+  end
+
+  test "a single upload is shared only when the stored object has the declared size", context do
+    %{agent: agent, sender: sender} = context
+
+    {:ok, transfer, _recipient} =
+      Sharing.create_transfer(sender, %{
+        "kind" => "file",
+        "secret" => stream_secret(),
+        "content_type" => "application/octet-stream",
+        "filename" => "secret.anyshare",
+        "byte_size" => 1_000
+      })
+
+    assert is_nil(transfer.upload_part_size)
+
+    queue(agent, [{200, [{"content-length", "50000000"}], ""}])
+    assert {:error, :size_mismatch} = Sharing.complete_transfer(sender, transfer.id)
+    assert [%{method: "HEAD"}] = requests(agent)
+    assert Repo.get!(Transfer, transfer.id).status == "pending"
+
+    queue(agent, [{404, [], ""}])
+    assert {:error, :size_mismatch} = Sharing.complete_transfer(sender, transfer.id)
+
+    queue(agent, [{200, [{"content-length", "1000"}], ""}])
+    assert {:ok, %{status: "uploaded"}} = Sharing.complete_transfer(sender, transfer.id)
   end
 
   test "the HTTP flow returns a multipart target and shares only after completion", context do

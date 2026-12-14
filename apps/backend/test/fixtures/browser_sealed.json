@@ -1,0 +1,40 @@
+{
+  "note": "Sealed by apps/web/src/lib/secret-crypto.ts to a throwaway server key. Regenerating needs both apps.",
+  "server_private_key": "3gFuAu/29KG14xvwnZ8RiLPdTGt3/IdMemVX3Jp80QY=",
+  "text": {
+    "secret": {
+      "version": 3,
+      "kdf": "hkdf-sha256",
+      "password": false,
+      "wrap": {
+        "alg": "ecdh-p256-hkdf-aes-gcm",
+        "ephemeral_public": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEBTBxKWL/4TK6QkOyXTZ+n9Js7x6POtSoWSVJIY+5Q7NKflFijOHB1NnE3xreAKT1jMRcVW3+z+v1lRs+H5tV/Q==",
+        "iv": "6Q8esSb95hstPgLY",
+        "ciphertext": "bXFnMIlTTmg5lRaSEisDcaMcKw67cRcNG4FFiI+IQ/o5PtX1+mCGMaU8sjcAajRs"
+      },
+      "cipher": "aes-256-gcm",
+      "iv": "/tB1vhfL/+cR+phz"
+    },
+    "body": "pmUUcWVWGwTGZsSpdjT1xnMIHEkkR4ABQTkpXz1xfAluF6DE"
+  },
+  "text_plaintext": "from the browser ✓",
+  "file": {
+    "secret": {
+      "version": 3,
+      "kdf": "hkdf-sha256",
+      "password": false,
+      "wrap": {
+        "alg": "ecdh-p256-hkdf-aes-gcm",
+        "ephemeral_public": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAETibxsRxJJSA7qz+4S0Eq3s5ZzrcClDD+5Rn/FOkpUctAQxR6otEV+f0t+0JBY3eAmZFI1PLegbxPnkdG6VZoIw==",
+        "iv": "v04bHlNC0SAs4itW",
+        "ciphertext": "A6JOl9lye2l3MhjS1M99JBqmqEnV8mbA7MsDZOagQJXxp7BuVHwobImi/RUDkq/3"
+      },
+      "cipher": "aes-256-gcm",
+      "iv": "lu+DlTQ3ix2WTjsi"
+    },
+    "ciphertext": "JGQthIuoozt/1dc32LAiqZYzfZ8yG96A/EoXvs/ap28zwXK6SgnwpO6eFAOX/T3YdOsOyn+0E6wNzGi76sPF1ejkMNnWzpCqpkb+DNs8ydNo"
+  },
+  "file_name": "notes.txt",
+  "file_type": "text/plain",
+  "file_plaintext": "file bytes"
+}

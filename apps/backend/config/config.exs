@@ -19,7 +19,12 @@ config :logger, :console,
 
 config :phoenix, :json_library, Jason
 
-# Mail goes through gen_smtp or stays local; no HTTP email API client is needed.
+config :argon2_elixir,
+  argon2_type: 2,
+  t_cost: 3,
+  m_cost: 16,
+  parallelism: 4
+
 config :swoosh, :api_client, false
 config :phemera, Phemera.Mailer, adapter: Swoosh.Adapters.Local
 

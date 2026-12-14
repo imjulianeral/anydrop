@@ -11,6 +11,7 @@ defmodule Phemera.LinkDesigns do
   alias Phemera.Auth.User
   alias Phemera.LinkDesigns.Design
   alias Phemera.ObjectStore
+  alias Phemera.Plans
   alias Phemera.Repo
   alias Phemera.Teams
   alias Phemera.Teams.Member
@@ -23,7 +24,6 @@ defmodule Phemera.LinkDesigns do
   @max_bytes %{logo: 512 * 1024, background_image: 2 * 1024 * 1024}
   @color ~r/^#[0-9a-f]{6}$/u
   @uuid "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-  # The only object keys the media route serves: never a transfer.
   @key Regex.compile!("^link-designs/#{@uuid}/(logo|background_image)/#{@uuid}$", "u")
 
   @type slot :: :logo | :background_image
@@ -41,7 +41,10 @@ defmodule Phemera.LinkDesigns do
     end
   end
 
-  @doc "The design for links created on this device: its owner's team's, if any."
+  @doc """
+  The design for links created on this device: its owner's team's, while the
+  team's plan includes link pages.
+  """
   @spec for_device_id(String.t() | nil) :: Design.t() | nil
   def for_device_id(device_id) when is_binary(device_id) do
     Repo.one(
@@ -50,7 +53,12 @@ defmodule Phemera.LinkDesigns do
         on: member.team_id == design.team_id,
         join: device in Device,
         on: device.user_id == member.user_id,
-        where: device.id == ^device_id
+        join: team in Team,
+        on: team.id == design.team_id,
+        join: owner in User,
+        on: owner.id == team.owner_id,
+        where: device.id == ^device_id,
+        where: owner.plan in ^Enum.filter(Plans.names(), &Plans.teams?/1)
     )
   end
 
@@ -202,7 +210,7 @@ defmodule Phemera.LinkDesigns do
 
   defp owned_team(user) do
     case Teams.membership(user) do
-      {team, "owner"} -> {:ok, team}
+      {team, "owner"} -> if Teams.active?(team), do: {:ok, team}, else: {:error, :plan_required}
       {_team, _role} -> {:error, :not_owner}
       nil -> {:error, :no_team}
     end
@@ -240,7 +248,6 @@ defmodule Phemera.LinkDesigns do
 
   defp flatten(rows), do: rows |> List.flatten() |> Enum.reject(&is_nil/1)
 
-  # Keys are unique per upload, so a URL never changes what it shows.
   defp image_url(design, slot) do
     case Map.fetch!(design, key_field(slot)) do
       nil -> nil

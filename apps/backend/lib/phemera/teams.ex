@@ -1,8 +1,11 @@
 defmodule Phemera.Teams do
   @moduledoc """
-  Enterprise teams. An enterprise account owns one team and invites people by
-  email; the link in that email lets them create an account and join. Members
-  can reach every other member's saved devices from anywhere.
+  Teams, on the Team, Multi Team and enterprise plans. The owner's plan sets
+  how many seats the team has (`Phemera.Plans`); members and pending
+  invitations both take one. The owner invites people by email; the link in
+  that email lets them create an account and join. Members can reach every
+  other member's saved devices from anywhere, and work under the owner's
+  plan.
   """
   import Ecto.Query
 
@@ -11,16 +14,15 @@ defmodule Phemera.Teams do
   alias Phemera.Auth
   alias Phemera.Auth.User
   alias Phemera.Mailer
+  alias Phemera.Plans
   alias Phemera.Repo
   alias Phemera.RoomEvents
   alias Phemera.Teams.Invitation
   alias Phemera.Teams.Member
   alias Phemera.Teams.Team
 
-  @plans ~w(free enterprise)
   @invite_seconds 7 * 24 * 60 * 60
   @invites_per_hour 50
-  @max_members 200
   @max_email_bytes 254
   @email ~r/^[^\s@]+@[^\s@]+\.[^\s@]+$/u
   @group_prefix "team:"
@@ -70,8 +72,9 @@ defmodule Phemera.Teams do
     end
   end
 
-  def create(%User{plan: "enterprise"} = user, name) do
-    with {:ok, name} <- normalize_team_name(name) do
+  def create(%User{} = user, name) do
+    with true <- Plans.teams?(user.plan) || {:error, :plan_required},
+         {:ok, name} <- normalize_team_name(name) do
       Repo.transaction(fn ->
         if membership(user), do: Repo.rollback(:already_in_team)
         team = Repo.insert!(%Team{name: name, owner_id: user.id})
@@ -80,8 +83,6 @@ defmodule Phemera.Teams do
       end)
     end
   end
-
-  def create(_user, _name), do: {:error, :not_enterprise}
 
   def rename(user, name) do
     with {:ok, name} <- normalize_team_name(name),
@@ -102,14 +103,18 @@ defmodule Phemera.Teams do
       result =
         Repo.transaction(fn ->
           Repo.one!(from t in Team, where: t.id == ^team.id, lock: "FOR UPDATE")
+          plan = Plans.for_team(team)
           if member_email?(team, email), do: Repo.rollback(:already_member)
-          if member_count(team) >= @max_members, do: Repo.rollback(:team_full)
+          if not Plans.teams?(plan), do: Repo.rollback(:plan_required)
           check_rate(user.id)
 
           from(i in Invitation,
             where: i.team_id == ^team.id and i.email == ^email and i.status == "pending"
           )
           |> Repo.update_all(set: [status: "revoked", updated_at: DateTime.utc_now()])
+
+          seats = Plans.limits(plan).seats
+          if seats_used(team) >= seats, do: Repo.rollback({:team_full, seats})
 
           Repo.insert!(%Invitation{
             team_id: team.id,
@@ -200,7 +205,6 @@ defmodule Phemera.Teams do
     with {:ok, team} <- owned_team(user),
          true <- member_id != user.id || {:error, :owner_cannot_leave},
          {:ok, member_id} <- Ecto.UUID.cast(member_id) |> ok_or_not_found() do
-      # Notify before removing so the member's devices hear about it too.
       devices = team_device_ids(team.id)
 
       case from(m in Member, where: m.team_id == ^team.id and m.user_id == ^member_id)
@@ -234,22 +238,28 @@ defmodule Phemera.Teams do
   def delete(user) do
     with {:ok, team} <- owned_team(user) do
       devices = team_device_ids(team.id)
-      # The design row cascades with the team; its images live in the bucket.
       images = Phemera.LinkDesigns.object_keys(team_id: team.id)
+      hostnames = Phemera.CustomDomains.cloudflare_ids(team_id: team.id)
       Repo.delete!(team)
       Phemera.LinkDesigns.delete_objects(images)
+      Phemera.CustomDomains.delete_hostnames(hostnames)
       notify(devices)
       :ok
     end
   end
 
-  @doc "Sets an account's plan. Operators run it through `Phemera.Release.set_plan/2`."
-  def set_plan(%User{} = user, plan) when plan in @plans,
-    do: user |> Ecto.Changeset.change(plan: plan) |> Repo.update()
+  @doc """
+  Sets an account's plan by hand. Operators run it through
+  `Phemera.Release.set_plan/2`, mainly for enterprise contracts; Creem sets
+  the others.
+  """
+  def set_plan(%User{} = user, plan) when is_binary(plan) do
+    if plan in Plans.names(),
+      do: user |> Ecto.Changeset.change(plan: plan) |> Repo.update(),
+      else: {:error, :invalid_plan}
+  end
 
   def set_plan(_user, _plan), do: {:error, :invalid_plan}
-
-  # Team broadcast group
 
   @doc "The team as a read-only group of every member's saved devices."
   def group_for(%Device{user_id: nil}), do: nil
@@ -294,8 +304,6 @@ defmodule Phemera.Teams do
 
   def group_recipient(_sender, _group_id, _recipient_id), do: nil
 
-  # JSON
-
   def json(%{team: team, role: role, members: members, invitations: invitations}) do
     %{
       id: team.id,
@@ -327,8 +335,6 @@ defmodule Phemera.Teams do
 
   def summary_json(nil), do: nil
   def summary_json({team, role}), do: %{id: team.id, name: team.name, role: role}
-
-  # Helpers
 
   defp owned_team(user) do
     case membership(user) do
@@ -376,8 +382,26 @@ defmodule Phemera.Teams do
     )
   end
 
-  defp member_count(team),
-    do: Repo.aggregate(from(m in Member, where: m.team_id == ^team.id), :count)
+  @doc "Seats taken: members, and invitations still waiting for an answer."
+  @spec seats_used(Team.t()) :: non_neg_integer()
+  def seats_used(%Team{} = team) do
+    now = DateTime.utc_now()
+    members = Repo.aggregate(from(m in Member, where: m.team_id == ^team.id), :count)
+
+    invitations =
+      Repo.aggregate(
+        from(i in Invitation,
+          where: i.team_id == ^team.id and i.status == "pending" and i.expires_at > ^now
+        ),
+        :count
+      )
+
+    members + invitations
+  end
+
+  @doc "Whether the team's plan still includes team features such as link pages."
+  @spec active?(Team.t()) :: boolean()
+  def active?(%Team{} = team), do: team |> Plans.for_team() |> Plans.teams?()
 
   defp check_rate(user_id) do
     cutoff = DateTime.add(DateTime.utc_now(), -3600)

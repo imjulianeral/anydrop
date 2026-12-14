@@ -3,9 +3,9 @@ defmodule PhemeraWeb.DashboardController do
 
   alias Phemera.Auth
   alias Phemera.Dashboard
+  alias Phemera.Plans
   alias PhemeraWeb.Plugs.AccountDevice
 
-  # Guests prove only the device; signed-in people also send the account cookie.
   plug AccountDevice, required: true
 
   def show(conn, params) do
@@ -15,6 +15,12 @@ defmodule PhemeraWeb.DashboardController do
         nil -> nil
       end
 
-    json(conn, Dashboard.build(conn.assigns.current_device, user, params))
+    device = conn.assigns.current_device
+    scope = if user, do: Plans.scope(user), else: Plans.for_device(device)
+
+    case Plans.check_feature(scope, :dashboard) do
+      :ok -> json(conn, Dashboard.build(device, user, params))
+      {:error, reason} -> ControllerHelpers.plan_limit(conn, reason)
+    end
   end
 end

@@ -18,9 +18,13 @@ defmodule PhemeraWeb.TeamControllerTest do
     :ok
   end
 
-  test "only enterprise accounts create teams" do
-    free = account(user("Free", "free"))
-    assert request(free, :post, "/auth/team", %{name: "Crew"}) |> json_response(403)
+  test "only plans with teams create them" do
+    for plan <- ["free", "pro"] do
+      solo = account(user("Solo", plan))
+
+      assert %{"error" => "Teams are part of the Team and Multi Team plans."} =
+               request(solo, :post, "/auth/team", %{name: "Crew"}) |> json_response(402)
+    end
 
     owner = account(user("Owner", "enterprise"))
     team = request(owner, :post, "/auth/team", %{name: "Crew"}) |> json_response(201)
@@ -75,6 +79,29 @@ defmodule PhemeraWeb.TeamControllerTest do
 
     assert request(joined, :post, "/auth/team/invitations", %{email: "x@example.com"})
            |> json_response(403)
+  end
+
+  test "the plan's seats cap members and pending invitations together" do
+    owner_user = user("Owner", "team")
+    owner = account(owner_user)
+    request(owner, :post, "/auth/team", %{name: "Crew"}) |> json_response(201)
+
+    for n <- 1..9 do
+      request(owner, :post, "/auth/team/invitations", %{email: "person#{n}@example.com"})
+      |> json_response(201)
+    end
+
+    assert %{"error" => "Your plan has 10 seats" <> _rest} =
+             request(owner, :post, "/auth/team/invitations", %{email: "extra@example.com"})
+             |> json_response(402)
+
+    request(owner, :post, "/auth/team/invitations", %{email: "person1@example.com"})
+    |> json_response(201)
+
+    {:ok, _owner} = Teams.set_plan(owner_user, "free")
+
+    assert request(owner, :post, "/auth/team/invitations", %{email: "person1@example.com"})
+           |> json_response(402)
   end
 
   test "invitations expire, can be revoked, and can't be reused by another team member" do

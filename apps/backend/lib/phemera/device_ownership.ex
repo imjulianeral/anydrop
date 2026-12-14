@@ -35,9 +35,35 @@ defmodule Phemera.DeviceOwnership do
     )
   end
 
+  defp plan(user, feature \\ :devices) do
+    case Phemera.Plans.check_feature(Phemera.Plans.scope(user), feature) do
+      :ok -> :ok
+      {:error, reason} -> {:error, {:plan_limit, reason}}
+    end
+  end
+
+  @doc """
+  Creates a device for an AI assistant to use through the MCP server, saved to
+  the account from the start. Returns its token, which is shown once: only a
+  digest is stored. Removing the device from the account ends its access.
+  """
+  def create_assistant(user, name) do
+    with :ok <- plan(user, :mcp),
+         {:ok, name} <- normalize_name(name) do
+      id = Ecto.UUID.generate()
+
+      {:ok, token, device} =
+        Accounts.create_session(%{"id" => id, "display_name" => name}, "assistant:" <> id)
+
+      {:ok, device} = announce({:ok, own!(device, user, name)}, user)
+      {:ok, device, token}
+    end
+  end
+
   @doc "Saves the device the person is signed in on. No prompt: they hold both keys."
   def save_current(user, device, name) do
-    with {:ok, name} <- normalize_name(name || device.display_name) do
+    with :ok <- plan(user),
+         {:ok, name} <- normalize_name(name || device.display_name) do
       Repo.transaction(fn ->
         device = lock_device(device.id)
         if status(user, device) == :other_account, do: Repo.rollback(:other_account)
@@ -54,7 +80,8 @@ defmodule Phemera.DeviceOwnership do
   one sent from an unsaved device would never show up as the person's own.
   """
   def request_claim(user, requester, target_id, name) do
-    with :ok <- ensure_saved(user, requester),
+    with :ok <- plan(user),
+         :ok <- ensure_saved(user, requester),
          {:ok, name} <- normalize_name(name),
          %Device{} = target <- Accounts.nearby_peer(requester, target_id) || {:error, :not_found} do
       Repo.transaction(fn ->
@@ -231,7 +258,6 @@ defmodule Phemera.DeviceOwnership do
     |> Repo.update!()
   end
 
-  # Claim and ownership timestamps are stored with microsecond precision.
   defp now, do: %{Time.now() | microsecond: {0, 6}}
 
   defp ensure_saved(user, device) do
@@ -264,8 +290,6 @@ defmodule Phemera.DeviceOwnership do
 
   defp check_pending(_claim), do: Repo.rollback(:already_answered)
 
-  # One live request per device. A newer request from the same account replaces
-  # its own; another account has to wait for the first to be answered or expire.
   defp clear_pending(target_id, user_id) do
     now = Time.now()
 
@@ -316,8 +340,6 @@ defmodule Phemera.DeviceOwnership do
 
   defp publish(error), do: error
 
-  # Ownership changes who can see whom, so every device on the account and the
-  # changed device itself refresh their peer lists.
   defp announce({:ok, %Device{} = device} = result, user) do
     RoomEvents.notify_device(device.id, "self_updated", %{device: Accounts.peer_json(device)})
     RoomEvents.broadcast(device, "peer_updated", Accounts.peer_json(device))

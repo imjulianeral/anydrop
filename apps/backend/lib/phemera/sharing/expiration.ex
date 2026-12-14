@@ -25,7 +25,7 @@ defmodule Phemera.Sharing.Expiration do
   end
 
   def live?(item) do
-    NaiveDateTime.compare(item.expires_at, Phemera.Time.now()) == :gt and
+    (is_nil(item.expires_at) or NaiveDateTime.compare(item.expires_at, Phemera.Time.now()) == :gt) and
       (is_nil(item.max_downloads) or count(item) < item.max_downloads)
   end
 
