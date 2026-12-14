@@ -1,18 +1,26 @@
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import { ALCHEMY_DEV } from "alchemy";
-import * as Cloudflare from "alchemy/Cloudflare";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 
+import {
+  BillingSecret,
+  CreemApiKey,
+  CreemApiUrl,
+  CreemCatalog,
+} from "./billing.ts";
+import { CustomHostnamesToken, customDomainTarget } from "./customDomains.ts";
 import { DatabaseUrl } from "./db.ts";
-import { websiteOrigin } from "./domain.ts";
+import { apiDomain, backofficeOrigin, websiteOrigin } from "./domain.ts";
+import { MailSecret, mailSender } from "./email.ts";
 import { FilesS3 } from "./files.ts";
-import { backendPort } from "./ports.ts";
+import { MAIL_PATH } from "./mail.ts";
+import { apiDevPort, backendPort, backofficePort } from "./ports.ts";
 import { BackendSecretKeyBase, ExpireSecret } from "./secrets.ts";
 
 const backendDir = `${import.meta.dirname}/../apps/backend`;
 
-// Unset keys become "", which config/runtime.exs treats as disabled.
 const optionalSecret = (name: string) =>
   Config.Redacted(name).pipe(Config.withDefault(Redacted.make("")));
 
@@ -24,36 +32,39 @@ export class ElixirBackend extends Cloudflare.Container<ElixirBackend>()(
   Effect.gen(function* () {
     const files = yield* FilesS3;
     const dev = yield* ALCHEMY_DEV;
-    // Passkeys, Google sign-in and the mail HELO name all derive from this.
     const authOrigin = dev
       ? yield* Config.String("AUTH_ORIGIN").pipe(
           Config.withDefault("http://localhost:3000")
         )
       : websiteOrigin;
+    const customHostnames = dev ? undefined : yield* CustomHostnamesToken;
+    const creem = dev ? undefined : yield* CreemCatalog;
 
     return {
       context: backendDir,
       env: {
-        // The cable plug rejects WebSocket origins outside this list.
         ALLOWED_ORIGINS: websiteOrigin,
-        // `alchemy dev` sets the Effect config, not process.env.
         ALCHEMY_DEV: String(dev),
-        // Encoded to survive Alchemy's dev loopback rewrite; runtime.exs decodes it.
         AUTH_ORIGIN: encodeURIComponent(authOrigin),
+        BACKOFFICE_ORIGIN: encodeURIComponent(
+          dev ? `http://localhost:${backofficePort}` : backofficeOrigin
+        ),
+        BILLING_SECRET: dev ? "" : yield* BillingSecret,
+        CLOUDFLARE_API_TOKEN: customHostnames?.apiToken ?? "",
+        CREEM_API_KEY: dev ? "" : yield* CreemApiKey,
+        CREEM_API_URL: dev ? "" : yield* CreemApiUrl,
+        CREEM_PRODUCTS: creem?.products ?? "",
+        CLOUDFLARE_ZONE_NAME: customHostnames?.zoneName ?? "",
+        CUSTOM_DOMAIN_TARGET: customDomainTarget,
         DATABASE_URL: yield* DatabaseUrl,
         EXPIRE_SECRET: (yield* ExpireSecret).text,
+        GITHUB_CLIENT_ID: yield* optionalString("GITHUB_CLIENT_ID"),
+        GITHUB_CLIENT_SECRET: yield* optionalSecret("GITHUB_CLIENT_SECRET"),
         GOOGLE_CLIENT_ID: yield* optionalString("GOOGLE_CLIENT_ID"),
         GOOGLE_CLIENT_SECRET: yield* optionalSecret("GOOGLE_CLIENT_SECRET"),
-        // Team invitations. Without MAIL_FROM they are logged, not sent.
-        // See docs/email.md for the DNS records direct delivery needs.
-        MAIL_DKIM_PRIVATE_KEY: yield* optionalSecret("MAIL_DKIM_PRIVATE_KEY"),
-        MAIL_DKIM_SELECTOR: yield* optionalString("MAIL_DKIM_SELECTOR"),
-        MAIL_FROM: yield* optionalString("MAIL_FROM"),
-        MAIL_HELO_DOMAIN: yield* optionalString("MAIL_HELO_DOMAIN"),
-        MAIL_RELAY: yield* optionalString("MAIL_RELAY"),
-        MAIL_RELAY_PASSWORD: yield* optionalSecret("MAIL_RELAY_PASSWORD"),
-        MAIL_RELAY_PORT: yield* optionalString("MAIL_RELAY_PORT"),
-        MAIL_RELAY_USERNAME: yield* optionalString("MAIL_RELAY_USERNAME"),
+        MAIL_ENDPOINT: `${dev ? `http://localhost:${apiDevPort}` : `https://${apiDomain}`}${MAIL_PATH}`,
+        MAIL_FROM: `Phemera <${mailSender}>`,
+        MAIL_SECRET: yield* MailSecret,
         MALWARE_BAZAAR_AUTH_KEY: yield* optionalSecret(
           "MALWARE_BAZAAR_AUTH_KEY"
         ),

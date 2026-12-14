@@ -1,12 +1,22 @@
-import * as Cloudflare from "alchemy/Cloudflare";
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import { ALCHEMY_DEV } from "alchemy";
 import * as Effect from "effect/Effect";
-import { HttpServerRequest } from "effect/unstable/http/HttpServerRequest";
-import * as HttpServerResponse from "effect/unstable/http/HttpServerResponse";
+import { HttpServerRequest } from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Layer from "effect/Layer";
 
 import Backend from "./Backend.ts";
+import {
+  BillingSecret,
+  forwardCreemEvents,
+  isBillingSyncPath,
+} from "./billing.ts";
 import { corsHeaders } from "./cors.ts";
-import { apiDomain, websiteDomain } from "./domain.ts";
+import { ConsumeEventsLive } from "./creem/ConsumeEvents.ts";
+import { apiDomain, backofficeDomain, websiteDomain } from "./domain.ts";
+import { Email, MailSecret } from "./email.ts";
 import { Files } from "./files.ts";
+import { isMailPath, sendMail } from "./mail.ts";
 import { isMediaPath, serveMedia } from "./media.ts";
 import { apiDevPort } from "./ports.ts";
 
@@ -16,17 +26,25 @@ export default class Api extends Cloudflare.Worker<Api>()(
     dev: { port: apiDevPort, strictPort: true },
     domain: apiDomain,
     main: import.meta.url,
-    // Serves auth on the website's origin so the session cookie stays
-    // first-party, and link page images so the site's CSP allows them.
-    // Zone routes run ahead of the website's custom domain.
-    routes: ["auth", "media"].map((path) => ({
-      pattern: `${websiteDomain}/${path}/*`,
-      zoneName: websiteDomain,
-    })),
+    routes: [
+      `${websiteDomain}/auth/*`,
+      `${backofficeDomain}/auth/*`,
+      "*/media/*",
+      `${apiDomain}/*`,
+    ].map((pattern) => ({ pattern, zoneName: websiteDomain })),
   },
   Effect.gen(function* () {
     const backends = yield* Backend;
     const files = yield* Cloudflare.R2.ReadBucket(yield* Files);
+    const email = yield* Cloudflare.Email.Send(Email);
+    const mailSecret = yield* MailSecret;
+
+    if (!(yield* ALCHEMY_DEV)) {
+      yield* forwardCreemEvents(
+        () => backends.getByName("default"),
+        yield* BillingSecret
+      );
+    }
 
     return {
       fetch: Effect.gen(function* () {
@@ -40,7 +58,17 @@ export default class Api extends Cloudflare.Worker<Api>()(
           return HttpServerResponse.empty({ status: 204, headers });
         }
 
-        // Link page images come straight from the bucket, never the backend.
+        if (isMailPath(request.url)) {
+          return yield* sendMail(email, mailSecret);
+        }
+
+        if (isBillingSyncPath(request.url)) {
+          return HttpServerResponse.jsonUnsafe(
+            { error: "not found" },
+            { status: 404, headers }
+          );
+        }
+
         if (isMediaPath(request.url)) {
           return yield* serveMedia(files, request.url, request.method).pipe(
             Effect.orElseSucceed(() =>
@@ -61,8 +89,6 @@ export default class Api extends Cloudflare.Worker<Api>()(
                 ? response
                 : HttpServerResponse.setHeaders(response, headers)
             ),
-            // JSON in the `{ error }` shape the web app shows, so a restart
-            // reads as an outage instead of a failed action.
             Effect.orElseSucceed(() =>
               HttpServerResponse.jsonUnsafe(
                 {
@@ -75,5 +101,13 @@ export default class Api extends Cloudflare.Worker<Api>()(
           );
       }),
     };
-  }).pipe(Effect.provide(Cloudflare.R2.ReadBucketBinding))
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Cloudflare.R2.ReadBucketBinding,
+        Cloudflare.Email.SendBinding,
+        ConsumeEventsLive
+      )
+    )
+  )
 ) {}

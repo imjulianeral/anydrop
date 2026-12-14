@@ -1,6 +1,6 @@
+import * as Docker from "@alchemy.run/docker";
+import * as Planetscale from "@alchemy.run/planetscale";
 import { ALCHEMY_DEV } from "alchemy";
-import * as Docker from "alchemy/Docker";
-import * as Planetscale from "alchemy/Planetscale";
 import * as Effect from "effect/Effect";
 
 const DEV_DATABASE_PORT = 51_214;
@@ -27,7 +27,6 @@ export const LocalPostgres = Docker.Container("Postgres", {
 });
 
 export const DatabaseUrl = Effect.gen(function* () {
-  // alchemy.run.ts starts LocalPostgres in dev.
   if (yield* ALCHEMY_DEV) {
     return localDatabaseUrl;
   }
