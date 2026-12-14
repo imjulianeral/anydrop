@@ -1,19 +1,20 @@
+import { readFileSync } from "node:fs";
+
 import { defineConfig } from "oxlint";
 import core from "ultracite/oxlint/core";
+import landmines from "ultracite/oxlint/landmines";
 import react from "ultracite/oxlint/react";
 import vitest from "ultracite/oxlint/vitest";
 
-// Design-system components installed from shadcn registries. They own their
-// styling, so the rules about restyling components don't apply inside them.
 const COMPONENT_LIBRARIES = [
   "apps/web/src/components/ui/**",
   "apps/web/src/components/motion/**",
   "apps/web/src/components/agents/**",
   "apps/web/src/components/crafts/**",
+  "apps/backoffice/src/components/ui/**",
+  "apps/backoffice/src/components/motion/**",
 ];
 
-// Motion's own style keys, composed into one transform by the animation
-// library rather than written as CSS.
 const MOTION_TRANSFORM_KEYS = [
   "x",
   "y",
@@ -29,28 +30,67 @@ const MOTION_TRANSFORM_KEYS = [
   "originY",
 ];
 
+const REGISTRY_COPIES = [
+  ...COMPONENT_LIBRARIES,
+  "apps/web/src/components/charts/**",
+  "apps/web/src/components/shimmering-text.tsx",
+  "apps/backoffice/src/components/charts/**",
+  "apps/backoffice/src/components/shimmering-text.tsx",
+];
+
+const NO_COMMENTS = ["error", { allow: [], publicApi: [] }] as const;
+
+const commentBaseline: Record<string, number> = JSON.parse(
+  readFileSync(
+    new URL("scripts/comments/baseline.json", import.meta.url),
+    "utf-8"
+  )
+);
+
+const BASELINED_FILES = Object.keys(commentBaseline).filter((file) =>
+  /\.[cm]?[jt]sx?$/u.test(file)
+);
+
+const RATCHET_RUN = process.env.COMMENT_RATCHET === "1";
+
+const TEST_FILES = [
+  "**/*.test.ts",
+  "**/*.test.tsx",
+  "**/*.test-utils.ts",
+  "**/*.test-utils.tsx",
+  "**/*.fixture.ts",
+];
+
 export default defineConfig({
-  extends: [core, react, vitest],
-  // Scoped to this file only. Vendored trees have their own .oxlintrc.json,
-  // so they also need the global ignore in `.eslintignore`.
+  extends: [core, react, vitest, landmines],
   ignorePatterns: [
     ...(core.ignorePatterns ?? []),
     "vendors/**",
     "apps/backend/**",
-    // Agent skills (.agents, .claude, .grok, …) installed by their own tooling.
     ".*/skills/**",
-    // Chart source copied from the @bklit and @beui registries; refresh it by
-    // re-installing rather than editing, so it keeps upstream's style.
+    "apps/web/.impeccable/**",
     "apps/web/src/components/charts/**",
     "apps/web/src/components/shimmering-text.tsx",
     "apps/web/src/components/motion/number-ticker.tsx",
+    "apps/backoffice/src/components/charts/**",
+    "apps/backoffice/src/components/shimmering-text.tsx",
+    "apps/backoffice/src/components/motion/number-ticker.tsx",
   ],
-  jsPlugins: ["@shadcn/lint"],
+  jsPlugins: ["@shadcn/lint", ...(landmines.jsPlugins ?? [])],
+  rules: {
+    "landmines-style/no-comments": NO_COMMENTS,
+    "landmines-types/no-explicit-return-types": "off",
+  },
   overrides: [
+    {
+      files: TEST_FILES,
+      rules: {
+        "landmines-types/no-explicit-return-types": "error",
+      },
+    },
     {
       files: ["alchemy.run.ts"],
       rules: {
-        // Alchemy stacks use Effect.gen(function* () { ... }).
         "func-names": "off",
       },
     },
@@ -65,11 +105,12 @@ export default defineConfig({
       },
     },
     {
-      files: ["apps/web/**"],
+      files: ["apps/web/**", "apps/backoffice/**"],
       rules: {
         "func-style": "off",
         "no-use-before-define": "off",
         "no-void": "off",
+        "promise/always-return": ["error", { ignoreLastCallback: true }],
         "promise/avoid-new": "off",
         "promise/prefer-await-to-then": "off",
         "react/function-component-definition": "off",
@@ -91,11 +132,30 @@ export default defineConfig({
       },
     },
     {
-      files: ["apps/web/src/components/ui/**"],
+      files: [
+        "apps/web/src/components/ui/**",
+        "apps/backoffice/src/components/ui/**",
+      ],
       rules: {
         "import/consistent-type-specifier-style": "off",
       },
     },
+    {
+      files: REGISTRY_COPIES,
+      rules: {
+        "landmines-style/no-comments": "off",
+      },
+    },
+    ...(RATCHET_RUN || BASELINED_FILES.length === 0
+      ? []
+      : [
+          {
+            files: BASELINED_FILES,
+            rules: {
+              "landmines-style/no-comments": "off" as const,
+            },
+          },
+        ]),
   ],
   settings: {
     shadcn: {

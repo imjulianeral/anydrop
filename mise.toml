@@ -1,0 +1,8 @@
+[tools]
+# Active LTS (Node 26 "Lithium", LTS since 2026-10-28). Move together with
+# engines.node and @types/node in package.json and the apps.
+node = "26.13.1"
+# Keep in step with the hexpm/elixir image in apps/backend/Dockerfile.
+erlang = "29.1.2"
+elixir = "1.20.5-otp-29"
+nub = { version = "0.11.1", allow_builds = ["@nubjs/nub"] }

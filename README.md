@@ -3,6 +3,7 @@
 Browser-based nearby sharing. Open the page on two devices, see peers on the same network, and send text or files.
 
 - Frontend: Vite + React + TanStack Router + shadcn (`apps/web`)
+- Backoffice: the operators' dashboard, on the same stack (`apps/backoffice`, see [docs/backoffice.md](docs/backoffice.md))
 - Backend: Phoenix/Elixir, release built from `apps/backend/Dockerfile`
 - Database: PlanetScale Postgres
 - Infra: Alchemy (`alchemy.run.ts`)
@@ -17,10 +18,11 @@ export class ElixirBackend extends Cloudflare.Container<ElixirBackend>()("Elixir
 
 A Durable Object starts that container and talks to Phoenix on port 8080. The API Worker is the public URL in front of that Durable Object. The Vite site receives that URL as `VITE_API_URL`. The backend CORS policy allows the local Vite origin, `https://phemera.link`, and `https://anyshare-website-*.workers.dev`.
 
-In production the site is served at `https://phemera.link` (`www.phemera.link` redirects there) and the API at `https://api.phemera.link`. Alchemy attaches both as Worker custom domains, creating the DNS records and certificates in the `phemera.link` zone. The hostnames live in `infra/domain.ts`. Deploys set `AUTH_ORIGIN` to the site origin, so passkeys, Google sign-in, and the mail HELO name all use `phemera.link`.
+In production the site is served at `https://phemera.link` (`www.phemera.link` redirects there) and the API at `https://api.phemera.link`. Alchemy attaches both as Worker custom domains, creating the DNS records and certificates in the `phemera.link` zone. The hostnames live in `infra/domain.ts`. Deploys set `AUTH_ORIGIN` to the site origin, so passkeys, Google and GitHub sign-in, and the mail HELO name all use `phemera.link`.
 
 ## Prerequisites
 
+- mise: `mise install` sets up Node, Erlang/OTP, Elixir, and nub from `mise.toml`
 - nub
 - Docker (Alchemy builds the Elixir release image)
 - `alchemy login` (Cloudflare + PlanetScale)
@@ -33,7 +35,12 @@ alchemy dev
 ```
 
 - Frontend: http://localhost:3000
+- Backoffice: http://localhost:3002
 - Backend: printed `apiUrl` (also `VITE_API_URL`)
+
+## End-to-end tests
+
+`apps/e2e` holds browser tests for the website and the backoffice, written with [e2e](https://e2e.com). `cd apps/e2e && nub run test` starts its own stack and runs them; see [apps/e2e/README.md](apps/e2e/README.md).
 
 ## Deploy
 

@@ -2,6 +2,10 @@
 
 Prefer `nub` over `node`, `bun`, `npm`, `npx`, `pnpm`, and `yarn`. Run files with `nub <file>`, scripts with `nub run`, local CLIs with `nubx`, and installs with `nub install` / `nub add`. Use `nub --node <file>` for unaugmented Node.
 
+## Verification
+
+Run `nub run verify` from the root before calling a change done. It stops at the first failure: lint, unit tests, the e2e typecheck, backend tests, then the e2e tests your uncommitted changes touch (`apps/e2e`, `nub run test:changed`). End-to-end tests use e2e; read .agents/skills/e2e/SKILL.md before writing or running one, and use the `e2e` MCP server to check UI changes in the running app. See apps/e2e/README.md.
+
 ## Vendored Repositories
 
 This project vendors external repositories under @vendors/
@@ -130,6 +134,11 @@ Write code that is **accessible, performant, type-safe, and maintainable**. Focu
 - Avoid done callbacks in async tests - use async/await instead
 - Don't use `.only` or `.skip` in committed code
 - Keep test suites reasonably flat - avoid excessive `describe` nesting
+- Landmines (`@interfere/landmines`) lints tests: use real implementations, never module mocks, stubbed globals or `mockImplementation`/`mockResolvedValue`; spies may only observe
+- Intercept the network with MSW via `interceptNetwork()` from `apps/web/src/lib/network.test-utils.ts`; unhandled requests fail the test
+- Await a signal instead of sleeping, and use fake timers rather than real delays; never raise test timeouts or add retries
+- Tests that need browser storage, location or history go in `BROWSER_TESTS` in `apps/web/vite.config.ts` (happy-dom); the rest run in Node
+- In test files only, write no prose comments (put the meaning in names) and no annotated return types (use `satisfies`)
 
 ## When Oxlint + Oxfmt Can't Help
 
