@@ -68,12 +68,19 @@ defmodule PhemeraWeb.ShortLinkDownloadControllerTest do
     assert json_response(conn, 404) == %{"error" => "not found"}
   end
 
-  defp stored_file_link(device) do
+  @streamed_secret %{
+    "version" => 3,
+    "kdf" => "hkdf-sha256",
+    "password" => false,
+    "cipher" => "secretstream-xchacha20poly1305"
+  }
+
+  defp stored_file_link(device, byte_size \\ 10_000, secret \\ @streamed_secret) do
     key = "transfers/metadata/#{Ecto.UUID.generate()}/secret.anyshare"
     root = Application.get_env(:phemera, :storage_path, Path.expand("tmp/storage"))
     path = Path.join(root, key)
     File.mkdir_p!(Path.dirname(path))
-    File.write!(path, :binary.copy(<<7>>, 10_000))
+    File.write!(path, :binary.copy(<<7>>, byte_size))
     on_exit(fn -> File.rm(path) end)
 
     transfer =
@@ -82,7 +89,8 @@ defmodule PhemeraWeb.ShortLinkDownloadControllerTest do
         sender_id: device.id,
         kind: "file",
         filename: "secret.anyshare",
-        byte_size: 10_000,
+        byte_size: byte_size,
+        secret: secret,
         content_type: "application/octet-stream",
         status: "uploaded",
         r2_key: key,
@@ -158,5 +166,35 @@ defmodule PhemeraWeb.ShortLinkDownloadControllerTest do
 
     assert json_response(conn, 401) == %{"error" => "password required"}
     assert Repo.get!(ShortLink, link.code).download_count == 0
+  end
+
+  test "a file no larger than the metadata window is always a counted download", %{
+    conn: conn,
+    device: device
+  } do
+    {link, _transfer} = stored_file_link(device, 5_000)
+
+    conn =
+      conn
+      |> put_req_header("range", "bytes=0-4148")
+      |> get("/api/v1/short_links/#{link.code}/download")
+
+    assert redirected_to(conn)
+    assert Repo.get!(ShortLink, link.code).download_count == 1
+  end
+
+  test "a file that is not a streamed secret is always a counted download", %{
+    conn: conn,
+    device: device
+  } do
+    {link, _transfer} = stored_file_link(device, 10_000, nil)
+
+    conn =
+      conn
+      |> put_req_header("range", "bytes=0-4148")
+      |> get("/api/v1/short_links/#{link.code}/download")
+
+    assert redirected_to(conn)
+    assert Repo.get!(ShortLink, link.code).download_count == 1
   end
 end

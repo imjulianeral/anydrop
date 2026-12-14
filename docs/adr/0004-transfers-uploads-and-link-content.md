@@ -97,7 +97,7 @@ Each entry names the file and the code it applies to, so it stays findable as li
 
 ### `apps/backend/lib/phemera_web/controllers/api/v1/short_link_controller.ex`
 
-- **`metadata_range`**: A `Range: bytes=0-N` request with N below 8192 is a metadata read: the API returns those bytes itself (206) and counts nothing. Any other request is a counted download redirected to R2. The window holds the browser's 4,149-byte metadata read with room to grow, and is too small to download a file through.
+- **`metadata_range`**: For a streamed Secret larger than 8 KiB, a `Range: bytes=0-N` request with N below 8192 is a metadata read: the API returns those bytes itself (206) and counts nothing. Any other request, including any range on a smaller or unencrypted file, is a counted download redirected to R2, so the free read can never return a whole file.
 
 ## Consequences
 

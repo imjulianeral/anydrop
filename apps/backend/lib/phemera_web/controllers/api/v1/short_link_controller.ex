@@ -118,7 +118,7 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
       {:ok, link} ->
         allowed = Sharing.short_link_download_allowed?(link, Map.get(params, "token"))
 
-        case {allowed, metadata_range(conn)} do
+        case {allowed, metadata_range(conn, link)} do
           {false, _range} -> ControllerHelpers.error(conn, :unauthorized, "password required")
           {true, nil} -> counted_download(conn, code)
           {true, bytes} -> send_metadata(conn, link, bytes)
@@ -166,7 +166,10 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
     end
   end
 
-  defp metadata_range(conn) do
+  defp metadata_range(conn, %{
+         transfer: %{secret: %{"cipher" => "secretstream-xchacha20poly1305"}, byte_size: size}
+       })
+       when is_integer(size) and size > @metadata_range_bytes do
     with ["bytes=0-" <> last] <- get_req_header(conn, "range"),
          {last, ""} when last >= 0 and last < @metadata_range_bytes <- Integer.parse(last) do
       last + 1
@@ -174,6 +177,8 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
       _other -> nil
     end
   end
+
+  defp metadata_range(_conn, _link), do: nil
 
   defp send_metadata(conn, link, bytes) do
     with {:ok, transfer} <- Sharing.short_link_file(link),
