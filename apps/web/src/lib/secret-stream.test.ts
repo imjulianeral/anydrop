@@ -332,7 +332,7 @@ describe("streaming Secrets", () => {
     expect(written).toBe(
       streamCipherSize(size, encodeFileMetadata(file).length)
     );
-  }, 30_000);
+  });
 
   it("accounts for authentication overhead at the storage ceiling", () => {
     let low = 0;
@@ -373,7 +373,7 @@ describe("v3 streams", () => {
     expect(new Uint8Array(await new Blob(seen).arrayBuffer())).toStrictEqual(
       bytes
     );
-  }, 30_000);
+  });
 
   it.each([undefined, password])(
     "round-trips with optional password %s",

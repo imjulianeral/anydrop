@@ -9,6 +9,7 @@ import { Input } from "#/components/motion/input.tsx";
 import { Loader } from "#/components/motion/loader.tsx";
 import { Copy } from "#/components/rune-icons.tsx";
 import { attempt } from "#/lib/attempt.ts";
+import { planHasTeams } from "#/lib/billing.ts";
 import { island } from "#/lib/island.ts";
 import {
   createTeam,
@@ -24,16 +25,12 @@ import type { Team } from "#/lib/team.ts";
 
 const MAX_TEAM_NAME_LENGTH = 80;
 
-/**
- * Enterprise teams: the owner invites people by email, and every member can
- * reach every other member's saved devices from anywhere.
- */
 export function TeamPanel() {
   const { session, refresh: refreshAccount } = useAccountSession();
   const [team, setTeam] = useState<Team | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
-  const enterprise = session?.user?.plan === "enterprise";
+  const canCreate = planHasTeams(session?.user?.plan);
 
   const load = useCallback(
     () =>
@@ -54,7 +51,6 @@ export function TeamPanel() {
     void load();
   }, [load]);
 
-  /** Runs a team change with a fresh CSRF token, then reloads the team. */
   const change = <T,>(
     task: (csrf: string) => Promise<T>,
     failure: string
@@ -94,7 +90,7 @@ export function TeamPanel() {
       {team ? (
         <TeamDetails team={team} busy={busy} change={change} />
       ) : (
-        <CreateTeam enterprise={enterprise} busy={busy} change={change} />
+        <CreateTeam canCreate={canCreate} busy={busy} change={change} />
       )}
     </section>
   );
@@ -106,23 +102,24 @@ type Change = <T>(
 ) => Promise<T | null>;
 
 function CreateTeam({
-  enterprise,
+  canCreate,
   busy,
   change,
 }: {
-  enterprise: boolean;
+  canCreate: boolean;
   busy: boolean;
   change: Change;
 }) {
   const [name, setName] = useState("");
 
-  if (!enterprise) {
+  if (!canCreate) {
     return (
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-medium">Team</h2>
         <p className="text-muted-foreground text-sm leading-relaxed">
-          You’re not on a team. Teams are part of the enterprise plan; ask your
-          team’s owner for an invitation.
+          You’re not on a team. Teams come with the Team and Multi Team plans,
+          under Plan &amp; billing in your account. To join one, ask its owner
+          for an invitation.
         </p>
       </div>
     );

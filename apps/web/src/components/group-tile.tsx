@@ -1,13 +1,12 @@
 import { UsersRound } from "lucide-react";
 import { useInView } from "motion/react";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 
+import { DeviceOrbShader } from "#/components/device-orb-shader.tsx";
 import { Button } from "#/components/motion/button/index.tsx";
 import { MorphFab } from "#/components/motion/morph-fab.tsx";
-import { ShaderBackground } from "#/components/motion/shader-background.tsx";
 import { Copy, ArrowUpRight } from "#/components/rune-icons.tsx";
 import type { DeviceGroup } from "#/lib/api.ts";
-import { deviceShader } from "#/lib/device-shader.ts";
 import { cn } from "#/lib/utils.ts";
 
 const memberPositions = [
@@ -49,6 +48,8 @@ export function GroupTile({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const menuOpen = open && !disabled;
+  const [engaged, setEngaged] = useState(false);
+  const active = engaged || selected || menuOpen;
   const shownMembers = group.members.slice(0, 4);
   const positions = memberPositions[shownMembers.length];
 
@@ -56,6 +57,10 @@ export function GroupTile({
     <div
       ref={tileRef}
       className="relative flex size-full flex-col items-center"
+      onPointerEnter={() => setEngaged(true)}
+      onPointerLeave={() => setEngaged(false)}
+      onFocus={() => setEngaged(true)}
+      onBlur={() => setEngaged(false)}
     >
       <Button
         ref={triggerRef}
@@ -86,23 +91,17 @@ export function GroupTile({
         }}
       >
         <span aria-hidden="true" className="absolute inset-0 rounded-full">
-          {shownMembers.map((member, index) => {
-            const shader = deviceShader(member.id);
-            return (
-              <span
-                key={member.id}
-                className={`border-foreground/20 bg-card pointer-events-none absolute size-[38%] -translate-1/2 overflow-hidden rounded-full border shadow-sm ${positions[index]}`}
-                title={member.display_name}
-              >
-                {inView ? (
-                  <ShaderBackground
-                    variant={shader}
-                    {...(shader === "dot-grid" ? {} : { speed: 0.3 })}
-                  />
-                ) : null}
-              </span>
-            );
-          })}
+          {shownMembers.map((member, index) => (
+            <span
+              key={member.id}
+              className={`border-foreground/20 bg-card pointer-events-none absolute size-[38%] -translate-1/2 overflow-hidden rounded-full border shadow-sm ${positions[index]}`}
+              title={member.display_name}
+            >
+              {inView ? (
+                <DeviceOrbShader id={member.id} active={active} />
+              ) : null}
+            </span>
+          ))}
         </span>
       </Button>
       <MorphFab

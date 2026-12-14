@@ -4,6 +4,7 @@ import type { RefObject } from "react";
 
 import { useAppSession } from "#/components/app-session.tsx";
 import { ExpirationOptions } from "#/components/expiration-options.tsx";
+import { LinkQrCode } from "#/components/link-qr-code.tsx";
 import { ActionSwapCascadeButton } from "#/components/motion/action-swap-cascade.tsx";
 import type { ActionSwapItem } from "#/components/motion/action-swap-cascade.tsx";
 import { AttachmentUpload } from "#/components/motion/attachment-upload.tsx";
@@ -36,6 +37,7 @@ import { withPreparedFile } from "#/lib/large-secrets.ts";
 import { linkPageUrl, rememberLinkKey } from "#/lib/link-keys.ts";
 import { prepareText } from "#/lib/secrets.ts";
 import { uploadFile } from "#/lib/upload.ts";
+import { bundleFiles, bundleName, maxBundleFiles } from "#/lib/zip.ts";
 
 type LinkKind = "url" | "text" | "file";
 
@@ -54,18 +56,16 @@ const choices = [
   },
   {
     kind: "file",
-    label: "File",
-    description: "Share an encrypted file with a link.",
+    label: "Files",
+    description:
+      "Share encrypted files with a link. Several files are zipped together.",
     icon: FileIcon,
   },
 ] as const;
 
-// The three link types: quiet outlined tiles, icon above a left-aligned label.
 const linkTypeClass =
   "group border-border text-foreground hover:border-foreground/25 hover:bg-foreground/[0.03] flex h-20 w-full min-w-0 cursor-pointer flex-col items-start justify-between rounded-xl border p-3 text-left text-sm font-medium transition duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 active:scale-[0.98] motion-reduce:transform-none";
 
-// Link tools sit below the types, a step quieter: same radius, no outline.
-// Each sizes to its label so neither wraps in the narrow panel.
 const linkToolClass =
   "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.04] flex h-11 flex-auto cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2";
 
@@ -106,15 +106,14 @@ interface LinkFormProps {
   onSubmit: () => void;
 }
 
-/** The copy button waits until a started file link is either sent or dropped. */
 function showCopyLink(
   kind: LinkKind | null,
-  draft: { file: File | null; password: string | null; busy: boolean }
+  draft: { files: File[]; password: string | null; busy: boolean }
 ) {
   if (kind !== "file") {
     return true;
   }
-  return draft.file === null && draft.password === null && !draft.busy;
+  return draft.files.length === 0 && draft.password === null && !draft.busy;
 }
 
 function PanelHeader({
@@ -257,7 +256,6 @@ function MessageLinkForm({
         onSubmit();
       }}
     >
-      {/* The panel heading already reads "Message"; keep the name for AT only. */}
       <label htmlFor={id} className="sr-only">
         Message
       </label>
@@ -337,11 +335,13 @@ export function CreateLinkPanel({
   onClose,
   onViewHistory,
   onCustomizePage,
+  customizeLocked = false,
 }: {
   onBusyChange: (busy: boolean) => void;
   onClose: () => void;
   onViewHistory: () => void;
   onCustomizePage: () => void;
+  customizeLocked?: boolean;
 }) {
   const { token } = useAppSession();
   const messageId = useId();
@@ -356,8 +356,6 @@ export function CreateLinkPanel({
   const copyResetTimer = useRef(0);
   const busyRef = useRef(false);
   const [kind, setKind] = useState<LinkKind | null>(null);
-  // The latest link, copyable only from the form that made it. Going back or
-  // closing the modal (which unmounts this panel) forgets it.
   const [created, setCreated] = useState<ShortLink | null>(null);
   const goBack = () => {
     setKind(null);
@@ -365,10 +363,9 @@ export function CreateLinkPanel({
   };
   const [url, setUrl] = useState("");
   const [message, setMessage] = useState("");
-  const [attachment, setAttachment] = useState<AttachmentUploadItem | null>(
-    null
-  );
-  const file = attachment?.file ?? null;
+  const [attachments, setAttachments] = useState<AttachmentUploadItem[]>([]);
+  const files = attachments.flatMap((item) => (item.file ? [item.file] : []));
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   const [expiration, setExpiration] = useState(defaultExpiration);
   const [password, setPassword] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -504,22 +501,47 @@ export function CreateLinkPanel({
   };
 
   const createFile = async () => {
-    if (!file || !checkPassword() || !start()) {
+    const [first] = files;
+    if (!first || !checkPassword()) {
       return;
     }
+    if (totalBytes > maxFileBytes) {
+      reportError(
+        new Error("Choose fewer or smaller files."),
+        "Files too large for one link"
+      );
+      return;
+    }
+    if (!start()) {
+      return;
+    }
+    const bundled = files.length > 1;
     const controller = new AbortController();
     upload.current = controller;
+    const firstPhase = bundled ? "Packing" : "Encrypting";
     const progressTransfer = beginFileTransfer({
       direction: "upload",
-      name: file.name,
-      totalBytes: file.size,
-      phase: "Encrypting",
+      name: bundled ? bundleName(files.length) : first.name,
+      totalBytes,
+      phase: firstPhase,
       onCancel: () => controller.abort(),
     });
-    setPhase("Encrypting");
+    setPhase(firstPhase);
     setProgress(0);
     await attempt(
       async () => {
+        const bundle = bundled
+          ? await bundleFiles(files, {
+              signal: controller.signal,
+              onProgress: (ratio) => {
+                setProgress(ratio);
+                progressTransfer.update("Packing", ratio, totalBytes);
+              },
+            })
+          : null;
+        const file = bundle?.file ?? first;
+        setPhase("Encrypting");
+        setProgress(0);
         await withPreparedFile(
           file,
           {},
@@ -545,14 +567,19 @@ export function CreateLinkPanel({
               },
               controller.signal,
               password ?? undefined,
-              prepared.signals
+              bundle
+                ? { ...prepared.signals, members: bundle.members }
+                : prepared.signals
             );
             if (!completed.short_link) {
               throw new Error("Could not create link");
             }
             rememberLinkKey(completed.short_link.code, prepared.masterKey);
-            finish(completed.short_link, "File link created");
-            setAttachment(null);
+            finish(
+              completed.short_link,
+              bundled ? "Files link created" : "File link created"
+            );
+            setAttachments([]);
           },
           controller.signal,
           (ratio) => {
@@ -585,7 +612,9 @@ export function CreateLinkPanel({
       return;
     }
     try {
-      await navigator.clipboard.writeText(linkPageUrl(created.code));
+      await navigator.clipboard.writeText(
+        linkPageUrl(created.code, created.host)
+      );
       setCopyStatus("copied");
       clearTimeout(copyResetTimer.current);
       copyResetTimer.current = window.setTimeout(() => {
@@ -644,7 +673,7 @@ export function CreateLinkPanel({
               </fieldset>
               <nav
                 aria-label="Link tools"
-                className="border-border mt-4 flex min-w-0 gap-1 border-t pt-3"
+                className="border-border mt-4 flex min-w-0 flex-wrap gap-1 border-t pt-3"
               >
                 <button
                   type="button"
@@ -661,6 +690,11 @@ export function CreateLinkPanel({
                 >
                   <Palette aria-hidden="true" className="size-4 shrink-0" />
                   Customize link page
+                  {customizeLocked ? (
+                    <span className="border-border text-2xs rounded-full border px-1.5 py-0.5 leading-none">
+                      Team plan
+                    </span>
+                  ) : null}
                 </button>
               </nav>
             </div>
@@ -686,15 +720,16 @@ export function CreateLinkPanel({
             <div className="flex flex-col gap-4">
               <div inert={busy}>
                 <AttachmentUpload
-                  value={attachment ? [attachment] : []}
-                  onValueChange={(items) => setAttachment(items[0] ?? null)}
-                  multiple={false}
-                  maxFiles={1}
+                  value={attachments}
+                  onValueChange={setAttachments}
+                  maxFiles={maxBundleFiles}
                   maxFileSize={maxFileBytes}
                   disabled={busy}
-                  title="Choose or drop a file"
-                  description="Choose one file to encrypt and share"
-                  attachmentsLabel="Selected file"
+                  title="Choose or drop files"
+                  description="Several files are zipped into one link"
+                  attachmentsLabel={
+                    files.length === 1 ? "Selected file" : "Selected files"
+                  }
                   classNames={{ dropzone: "min-h-44 rounded-2xl py-6" }}
                   onFilesRejected={(rejected, reason) => {
                     reportError(
@@ -706,7 +741,7 @@ export function CreateLinkPanel({
                   }}
                 />
               </div>
-              {file && file.size > 100 * 1024 ** 2 ? (
+              {totalBytes > 100 * 1024 ** 2 ? (
                 <p className="text-muted-foreground text-xs leading-snug">
                   Over 100 MiB: saving needs disk space and file-save support
                   (e.g. Chrome or Edge).
@@ -742,7 +777,7 @@ export function CreateLinkPanel({
                     <button
                       type="button"
                       className={actionButtonClass}
-                      disabled={!file || passwordTooShort}
+                      disabled={files.length === 0 || passwordTooShort}
                       onClick={() => {
                         void createFile();
                       }}
@@ -755,7 +790,7 @@ export function CreateLinkPanel({
             </div>
           ) : null}
           {created?.kind === kind &&
-          showCopyLink(kind, { file, password, busy }) ? (
+          showCopyLink(kind, { files, password, busy }) ? (
             <ActionSwapCascadeButton
               aria-live="polite"
               className="mt-5 w-full"
@@ -767,6 +802,13 @@ export function CreateLinkPanel({
               onClick={() => {
                 void copy();
               }}
+            />
+          ) : null}
+          {kind === "url" && created?.kind === "url" ? (
+            <LinkQrCode
+              className="mt-5"
+              code={created.code}
+              url={linkPageUrl(created.code, created.host)}
             />
           ) : null}
         </div>

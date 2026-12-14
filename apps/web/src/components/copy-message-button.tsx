@@ -23,13 +23,8 @@ const COPY_MESSAGE_ITEMS: ActionSwapItem[] = [
   },
 ];
 
-/** How long the button reads "Copied" before it offers to copy again. */
 const COPIED_MS = 2000;
 
-/**
- * Copies a shared message and confirms in place: the label cascades to
- * "Copied" and back. Failures still go to the island.
- */
 export function CopyMessageButton({
   text,
   variant = "outline",

@@ -1,9 +1,9 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
-import { EASE_OUT, SPRING_PRESS } from "#/lib/ease";
+import { EASE_OUT } from "#/lib/ease";
 import { cn } from "#/lib/utils";
 
 import { useHeatCalendar } from "./context";
@@ -111,7 +111,7 @@ export function HeatCalendarGrid({
                     has no dead space between cells and a fast pointer never falls through;
                     the visual inside never takes pointer events, so a lifted neighbour
                     cannot steal a click either */}
-              <motion.button
+              <button
                 type="button"
                 aria-label={`${count(v)} ${unit}${date ? ` on ${fmtDay.format(date)}` : ""}`}
                 data-heat-cell={`${w}-${d}`}
@@ -126,40 +126,26 @@ export function HeatCalendarGrid({
                     clear();
                   }
                 }}
-                className="focus-visible:ring-ring absolute -inset-0.5 block rounded-[5px] outline-none focus-visible:ring-2"
-                whileTap={
-                  reduce ? undefined : { scale: 0.9, transition: SPRING_PRESS }
-                }
+                className="focus-visible:ring-ring heat-cell-press absolute -inset-0.5 block rounded-[5px] outline-none focus-visible:ring-2"
               >
-                <motion.span
-                  className="pointer-events-none absolute inset-0.5 block rounded-[4px]"
-                  style={{
-                    background: fill(b),
-                    boxShadow: isEnd
-                      ? "0 0 0 2px var(--background), 0 0 0 3.5px var(--foreground)"
-                      : "none",
-                    transition: "box-shadow 150ms",
-                  }}
-                  // the diagonal wave: each cell arrives (w + d) steps after the corner;
-                  // once settled, the ripple spreads out from the hovered cell by distance
-                  initial={reduce ? false : { opacity: 0, scale: 0.4 }}
-                  animate={
-                    settled
-                      ? {
-                          opacity: 1,
-                          scale: lift,
-                          transition: {
-                            ...SPRING_PRESS,
-                            delay: Math.min(dist, 3) * 0.03,
-                          },
-                        }
-                      : {
-                          opacity: 1,
-                          scale: 1,
-                          transition: reduce
-                            ? { duration: 0 }
-                            : { ...SPRING_PRESS, delay: (w + d) * 0.018 },
-                        }
+                {/* CSS rather than Motion: a year is ~370 cells, and a spring
+                    per cell kept the main thread busy as the dashboard opened.
+                    The diagonal wave: each cell arrives (w + d) steps after the
+                    corner; once settled, the ripple spreads out from the
+                    hovered cell by distance. */}
+                <span
+                  className="heat-cell pointer-events-none absolute inset-0.5 block rounded-[4px]"
+                  style={
+                    {
+                      background: fill(b),
+                      boxShadow: isEnd
+                        ? "0 0 0 2px var(--background), 0 0 0 3.5px var(--foreground)"
+                        : "none",
+                      transform:
+                        settled && lift !== 1 ? `scale(${lift})` : undefined,
+                      "--heat-in-delay": `${(w + d) * 18}ms`,
+                      "--heat-lift-delay": `${Math.min(dist, 3) * 30}ms`,
+                    } as CSSProperties
                   }
                 >
                   {/* the ring lives INSIDE the cell: inset-0 fills its box and
@@ -182,8 +168,8 @@ export function HeatCalendarGrid({
                       />
                     ) : null}
                   </AnimatePresence>
-                </motion.span>
-              </motion.button>
+                </span>
+              </button>
             </span>
           );
         })

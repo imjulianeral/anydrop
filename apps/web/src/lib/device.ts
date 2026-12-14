@@ -1,3 +1,5 @@
+import { bestEffort } from "./best-effort.ts";
+
 const STORAGE_KEY = "phemera.device";
 
 const adjectives = [
@@ -79,20 +81,16 @@ export const detectDeviceKind = (
 
 export const loadLocalDevice = (): LocalDevice => {
   const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw) as Partial<LocalDevice>;
-      if (parsed.id && parsed.displayName && parsed.deviceKind) {
-        return {
-          sessionToken: parsed.sessionToken,
-          id: parsed.id,
-          displayName: parsed.displayName,
-          deviceKind: parsed.deviceKind,
-        };
-      }
-    } catch {
-      // Fall through and mint a new identity.
-    }
+  const parsed = raw
+    ? bestEffort(() => JSON.parse(raw) as Partial<LocalDevice>)
+    : null;
+  if (parsed?.id && parsed.displayName && parsed.deviceKind) {
+    return {
+      sessionToken: parsed.sessionToken,
+      id: parsed.id,
+      displayName: parsed.displayName,
+      deviceKind: parsed.deviceKind,
+    };
   }
 
   const device: LocalDevice = {

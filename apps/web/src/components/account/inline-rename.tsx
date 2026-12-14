@@ -7,7 +7,6 @@ import { Input } from "#/components/ui/input.tsx";
 
 const MAX_NAME_LENGTH = 80;
 
-/** Shows a value with a pencil button that swaps it for a small rename form. */
 export function InlineRename({
   value,
   label,
@@ -17,7 +16,6 @@ export function InlineRename({
   children,
 }: {
   value: string;
-  /** Accessible name, e.g. "passkey name". */
   label: string;
   busy: boolean;
   onSave: (name: string) => Promise<boolean>;

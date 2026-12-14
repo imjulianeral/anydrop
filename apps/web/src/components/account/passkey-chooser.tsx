@@ -1,9 +1,7 @@
-import { ArrowRight, KeyRound, Smartphone } from "lucide-react";
-import { useId } from "react";
+import { ArrowRight, KeyRound, Smartphone, User } from "lucide-react";
 
 import { Button as ActionButton } from "#/components/motion/button/base.tsx";
-import { Input } from "#/components/ui/input.tsx";
-import { Label } from "#/components/ui/label.tsx";
+import { Input } from "#/components/motion/input.tsx";
 import type { PasskeyAuthenticator } from "#/lib/auth.ts";
 
 export type PasskeyFlow = "signin" | "signup" | "add";
@@ -62,24 +60,21 @@ export function PasskeyChooser({
   onChoose: (authenticator: PasskeyAuthenticator) => void;
   onCancel: () => void;
 }) {
-  const nameId = useId();
   const needsName = flow === "signup";
   const nameMissing = needsName && name.trim() === "";
 
   return (
     <div className="flex flex-col gap-3" aria-busy={busy}>
       {needsName && (
-        <div className="flex flex-col gap-2">
-          <Label htmlFor={nameId}>Your name</Label>
-          <Input
-            id={nameId}
-            value={name}
-            maxLength={80}
-            autoComplete="name"
-            placeholder="Ada Lovelace"
-            onChange={(event) => onNameChange(event.target.value)}
-          />
-        </div>
+        <Input
+          label="Your name"
+          value={name}
+          maxLength={80}
+          autoComplete="name"
+          placeholder="Ada Lovelace"
+          leftIcon={<User />}
+          onChange={onNameChange}
+        />
       )}
       <p className="text-muted-foreground text-sm">
         {flow === "signin" ? "Use a passkey from" : "Save your passkey in"}

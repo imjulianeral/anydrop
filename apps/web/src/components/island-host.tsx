@@ -26,20 +26,14 @@ import {
 } from "#/lib/island.ts";
 import type { IslandActivity, IslandState } from "#/lib/island.ts";
 
-/** How long a notice stays before it leaves on its own. */
 const NOTICE_MS = { success: 4000, error: 8000 } as const;
 
 type Notice = NonNullable<IslandState["notice"]>;
 
-/**
- * Keeps `source`'s activity on the island while the calling component is
- * mounted. Pass `null` to step off without unmounting.
- */
 export function useIslandActivity(
   source: string,
   activity: IslandActivity | null
 ) {
-  // No deps on purpose: the activity carries fresh elements every render.
   useLayoutEffect(() => {
     setIslandActivity(source, activity);
   });
@@ -51,10 +45,6 @@ export function useIslandActivity(
   );
 }
 
-/**
- * The one island at the top of every page. Notices, requests, messages and
- * file transfers all come through here; the highest priority one shows.
- */
 export function IslandHost() {
   const reduce = useReducedMotion();
   const { notice, activities } = useSyncExternalStore(
@@ -67,7 +57,6 @@ export function IslandHost() {
     getFileTransfers,
     getFileTransfers
   );
-  // Transfers sit in the pill until opened; a newer transfer starts closed.
   const [openTransferId, setOpenTransferId] = useState<number | null>(null);
   const latestTransfer = transfers.at(-1);
 
@@ -98,7 +87,6 @@ export function IslandHost() {
   if (transferActivity) {
     candidates.push(transferActivity);
   }
-  // Ties go to whoever arrived first.
   let active: IslandActivity | null = null;
   for (const candidate of candidates) {
     if (!active || candidate.priority > active.priority) {
@@ -141,7 +129,6 @@ function noticeActivity(notice: Notice): IslandActivity {
   return {
     id: `notice-${notice.id}`,
     priority: ISLAND_PRIORITY.notice,
-    // Sized to its words: a short "Link copied" stays a small island.
     viewClassName:
       "w-max max-w-[min(24rem,calc(100vw-1.5rem))] items-start gap-2",
     view: <NoticeView notice={notice} />,

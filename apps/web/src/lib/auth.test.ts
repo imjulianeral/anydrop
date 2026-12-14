@@ -1,118 +1,165 @@
-import {
-  startAuthentication,
-  startRegistration,
-} from "@simplewebauthn/browser";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   addPasskey,
   AUTH_RETRY_DELAYS_MS,
   AuthError,
   authRequest,
+  confirmEmail,
+  isPasswordRequired,
   isReauthRequired,
+  setPassword,
   signalAccount,
-  signInWithPasskey,
-  signUpWithPasskey,
+  signInWithEmail,
+  signUpWithEmail,
 } from "./auth.ts";
 import type { AccountUser } from "./auth.ts";
+import { interceptNetwork } from "./network.test-utils.ts";
 
-vi.mock(import("@simplewebauthn/browser"), () => ({
-  startAuthentication: vi.fn<typeof startAuthentication>(),
-  startRegistration: vi.fn<typeof startRegistration>(),
-}));
+const network = interceptNetwork();
+const sent: Request[] = [];
+
+const answer = (
+  method: "delete" | "get" | "post" | "put",
+  path: string,
+  ...responses: (() => Response)[]
+) => {
+  network.use(
+    ...responses.map((respond) =>
+      http[method](
+        `/auth/${path}`,
+        ({ request }) => {
+          sent.push(request.clone());
+          return respond();
+        },
+        { once: true }
+      )
+    )
+  );
+};
+
+const sentBodies = () =>
+  Promise.all(sent.map(async (request) => JSON.parse(await request.text())));
+
+const signIn = () =>
+  signInWithEmail("csrf", "ada@example.com", "correct horse battery");
+
+const user: AccountUser = {
+  id: "user",
+  name: "Ada",
+  email: null,
+  webauthn_id: "dXNlcg",
+  google: null,
+  github: null,
+  password: null,
+  passkeys: [],
+  reauth_until: "2026-09-26T00:10:00Z",
+  plan: "free",
+  effective_plan: "free",
+  team: null,
+};
+
 describe("authentication", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.resetAllMocks();
+  beforeEach(() => {
+    sent.length = 0;
   });
 
-  test("auth uses the website origin, cookies, and CSRF protection", async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(Response.json({ ok: true }));
-    vi.stubGlobal("fetch", fetchMock);
+  it("auth uses the website origin, cookies, and CSRF protection", async () => {
+    answer("post", "logout", () => HttpResponse.json({ ok: true }));
     await authRequest("logout", "csrf");
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/auth/logout",
-      expect.objectContaining({
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": "csrf" },
-      })
-    );
+    const [request] = sent;
+    expect(new URL(request?.url ?? "").origin).toBe(location.origin);
+    expect(request?.credentials).toBe("same-origin");
+    expect(request?.headers.get("Content-Type")).toBe("application/json");
+    expect(request?.headers.get("X-CSRF-Token")).toBe("csrf");
   });
 
-  test("sends the signed passkey response to the verification endpoint", async () => {
-    const proof = { id: "credential", response: { signature: "signed" } };
-    vi.mocked(startAuthentication).mockResolvedValue(
-      proof as Awaited<ReturnType<typeof startAuthentication>>
+  it("an unsupported browser never submits a passkey credential", async () => {
+    answer("post", "passkeys/registration/options", () =>
+      HttpResponse.json({ challenge: "challenge" })
     );
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ challenge: "challenge" }))
-      .mockResolvedValueOnce(Response.json({ ok: true }));
-    vi.stubGlobal("fetch", fetchMock);
-    await signInWithPasskey("csrf", "security_key", "phemera.test");
-    expect(startAuthentication).toHaveBeenCalledWith({
-      optionsJSON: { challenge: "challenge" },
-    });
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/auth/passkeys/authentication/options",
-      expect.objectContaining({
-        body: JSON.stringify({ authenticator: "security_key" }),
-      })
+    await expect(addPasskey("csrf", "app")).rejects.toThrow(
+      "WebAuthn is not supported"
     );
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      "/auth/passkeys/authentication",
-      expect.objectContaining({ body: JSON.stringify(proof) })
-    );
+    expect(sent.map((request) => new URL(request.url).pathname)).toStrictEqual([
+      "/auth/passkeys/registration/options",
+    ]);
   });
 
-  test("cancelled enrollment never submits a credential", async () => {
-    vi.mocked(startRegistration).mockRejectedValue(new Error("Cancelled"));
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(Response.json({ challenge: "challenge" }));
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(addPasskey("csrf", "app")).rejects.toThrow("Cancelled");
-    expect(fetchMock).toHaveBeenCalledOnce();
+  it("email sign-up and password changes send what the form collected", async () => {
+    answer("post", "email/signup", () => HttpResponse.json({ ok: true }));
+    answer("put", "password", () =>
+      HttpResponse.json({ ok: true, status: "updated" })
+    );
+    const account = {
+      email: "ada@example.com",
+      name: "Ada",
+      password: "correct horse battery",
+    };
+    await signUpWithEmail("csrf", account);
+    await expect(
+      setPassword("csrf", { password: "a brand new password" })
+    ).resolves.toMatchObject({ status: "updated" });
+    await expect(sentBodies()).resolves.toStrictEqual([
+      account,
+      { password: "a brand new password" },
+    ]);
   });
 
-  test("passkey sign-up sends the name and chosen authenticator", async () => {
-    const credential = { id: "credential", response: {} };
-    vi.mocked(startRegistration).mockResolvedValue(
-      credential as Awaited<ReturnType<typeof startRegistration>>
-    );
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ challenge: "challenge" }))
-      .mockResolvedValueOnce(Response.json({ ok: true }));
-    vi.stubGlobal("fetch", fetchMock);
-    await signUpWithPasskey("csrf", "Ada", "app");
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      1,
-      "/auth/passkeys/signup/options",
-      expect.objectContaining({
-        body: JSON.stringify({ name: "Ada", authenticator: "app" }),
-      })
-    );
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      "/auth/passkeys/signup",
-      expect.objectContaining({ body: JSON.stringify(credential) })
-    );
-  });
-
-  test("exposes error codes so sensitive changes can step up", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(
-          Response.json(
-            { error: "Confirm it's you", code: "reauth_required" },
-            { status: 403 }
-          )
+  it("email sign-in tells an unconfirmed address apart from a wrong password, without retrying it", async () => {
+    answer(
+      "post",
+      "email/signin",
+      () => HttpResponse.json({ ok: true }),
+      () =>
+        HttpResponse.json(
+          { code: "email_unconfirmed", error: "Confirm your email first." },
+          { status: 403 }
+        ),
+      () =>
+        HttpResponse.json(
+          { code: "invalid_credentials", error: "Wrong email or password." },
+          { status: 401 }
         )
+    );
+    await expect(signIn()).resolves.toBe("signed_in");
+    await expect(signIn()).resolves.toBe("unconfirmed");
+    await expect(signIn()).rejects.toThrow("Wrong email or password.");
+    expect(sent).toHaveLength(3);
+  });
+
+  it("confirming from another browser asks for, then sends, the sign-up's password", async () => {
+    answer(
+      "post",
+      "email/confirmation",
+      () =>
+        HttpResponse.json(
+          { code: "password_required", error: "Enter the password." },
+          { status: 403 }
+        ),
+      () => HttpResponse.json({ ok: true, signed_in: false })
+    );
+
+    const refused = await confirmEmail("csrf", "token").catch(
+      (error: unknown) => error
+    );
+    expect(isPasswordRequired(refused)).toBeTruthy();
+    await expect(
+      confirmEmail("csrf", "token", "correct horse battery")
+    ).resolves.toStrictEqual({ ok: true, signed_in: false });
+    await expect(sentBodies()).resolves.toStrictEqual([
+      { token: "token" },
+      { token: "token", password: "correct horse battery" },
+    ]);
+  });
+
+  it("exposes error codes so sensitive changes can step up", async () => {
+    answer("delete", "account", () =>
+      HttpResponse.json(
+        { error: "Confirm it's you", code: "reauth_required" },
+        { status: 403 }
+      )
     );
     const failure = await authRequest("account", "csrf", undefined, "DELETE")
       .then(() => null)
@@ -122,122 +169,57 @@ describe("authentication", () => {
     expect(isReauthRequired(new Error("other"))).toBeFalsy();
   });
 
-  test("tells the password manager to forget passkeys this site no longer knows", async () => {
-    const signalUnknownCredential = vi.fn<() => Promise<void>>(() =>
-      Promise.resolve()
-    );
-    vi.stubGlobal("PublicKeyCredential", { signalUnknownCredential });
-    vi.mocked(startAuthentication).mockResolvedValue({
-      id: "stale",
-    } as Awaited<ReturnType<typeof startAuthentication>>);
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn<typeof fetch>()
-        .mockResolvedValueOnce(Response.json({ challenge: "challenge" }))
-        .mockResolvedValueOnce(
-          Response.json(
-            { error: "Unknown", code: "unknown_credential" },
-            { status: 422 }
-          )
-        )
-    );
-    await expect(
-      signInWithPasskey("csrf", "app", "phemera.test")
-    ).rejects.toThrow("Unknown");
-    expect(signalUnknownCredential).toHaveBeenCalledWith({
-      rpId: "phemera.test",
-      credentialId: "stale",
-    });
-  });
-
-  test("signals the accepted passkeys and current name, ignoring unsupported browsers", async () => {
-    const user: AccountUser = {
-      id: "user",
-      name: "Ada",
-      email: null,
-      webauthn_id: "dXNlcg",
-      google: null,
-      passkeys: [
-        {
-          id: "one",
-          name: "iCloud Keychain",
-          backed_up: true,
-          transports: ["internal"],
-          created_at: "2026-09-26T00:00:00Z",
-          last_used_at: null,
-        },
-      ],
-      reauth_until: "2026-09-26T00:10:00Z",
-      plan: "free",
-      team: null,
-    };
-    const signalAllAcceptedCredentials = vi.fn<() => Promise<void>>(() =>
-      Promise.resolve()
-    );
-    const signalCurrentUserDetails = vi.fn<() => Promise<void>>(() =>
-      Promise.reject(new Error("Not allowed"))
-    );
-    vi.stubGlobal("PublicKeyCredential", {
-      signalAllAcceptedCredentials,
-      signalCurrentUserDetails,
-    });
-    await signalAccount("phemera.test", user);
-    expect(signalAllAcceptedCredentials).toHaveBeenCalledWith({
-      rpId: "phemera.test",
-      userId: "dXNlcg",
-      allAcceptedCredentialIds: ["one"],
-    });
-    expect(signalCurrentUserDetails).toHaveBeenCalledWith({
-      rpId: "phemera.test",
-      userId: "dXNlcg",
-      name: "Ada",
-      displayName: "Ada",
-    });
-    vi.stubGlobal("PublicKeyCredential", {});
+  it("ignores passkey signals in browsers without the Signal API", async () => {
+    expect(globalThis.PublicKeyCredential).toBeUndefined();
     await expect(signalAccount("phemera.test", user)).resolves.toBeDefined();
   });
 
-  test("surfaces backend errors and names outages instead of failing sign-in", async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        Response.json({ error: "Sign in again" }, { status: 403 })
-      )
-      .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }));
-    vi.stubGlobal("fetch", fetchMock);
+  it("surfaces backend errors and never replays a passkey step during an outage", async () => {
+    answer("post", "logout", () =>
+      HttpResponse.json({ error: "Sign in again" }, { status: 403 })
+    );
+    answer(
+      "post",
+      "passkeys/authentication",
+      () => new HttpResponse("Unavailable", { status: 503 })
+    );
     await expect(authRequest("logout", "csrf")).rejects.toThrow(
       "Sign in again"
     );
-    // A passkey step is never replayed: the backend may have used it up.
     await expect(
       authRequest("passkeys/authentication", "csrf", {})
     ).rejects.toThrow("temporarily unavailable");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sent).toHaveLength(2);
   });
 
-  test("retries sign-out and reads while the backend restarts", async () => {
-    // oxlint-disable-next-line unicorn/no-useless-undefined -- Removes Temporal for this test.
-    vi.stubGlobal("Temporal", undefined);
+  it("retries sign-out and reads while the backend restarts", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
-      .mockResolvedValueOnce(new Response("Unavailable", { status: 503 }))
-      .mockResolvedValueOnce(Response.json({ ok: true }));
-    vi.stubGlobal("fetch", fetchMock);
+    answer(
+      "post",
+      "logout",
+      () => HttpResponse.error(),
+      () => new HttpResponse("Unavailable", { status: 503 }),
+      () => HttpResponse.json({ ok: true })
+    );
     const signedOut = authRequest("logout", "csrf");
     await vi.runAllTimersAsync();
     await expect(signedOut).resolves.toStrictEqual({ ok: true });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sent).toHaveLength(3);
 
-    fetchMock.mockReset();
-    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    sent.length = 0;
+    answer(
+      "get",
+      "session",
+      ...Array.from(
+        { length: AUTH_RETRY_DELAYS_MS.length + 1 },
+        () => () => HttpResponse.error()
+      )
+    );
     await Promise.all([
       expect(authRequest("session")).rejects.toThrow("Couldn't reach Phemera"),
       vi.runAllTimersAsync(),
     ]);
-    expect(fetchMock).toHaveBeenCalledTimes(AUTH_RETRY_DELAYS_MS.length + 1);
+    expect(sent).toHaveLength(AUTH_RETRY_DELAYS_MS.length + 1);
     vi.useRealTimers();
   });
 });

@@ -5,6 +5,7 @@ import { AttachmentUpload } from "#/components/motion/attachment-upload.tsx";
 import type {
   AttachmentUploadItem,
   AttachmentUploadKind,
+  AttachmentUploadStatus,
 } from "#/components/motion/attachment-upload.tsx";
 import { Button } from "#/components/motion/button/base.tsx";
 import { StatefulButton } from "#/components/motion/button/stateful.tsx";
@@ -21,6 +22,19 @@ import { maxFileBytes } from "#/lib/config.ts";
 import { defaultExpiration } from "#/lib/expiration-options.ts";
 import type { ExpirationOptions as ExpirationSettings } from "#/lib/expiration-options.ts";
 import { island } from "#/lib/island.ts";
+import type {
+  FileSendProgress,
+  FileSendStatus,
+} from "#/lib/use-send-transfers.ts";
+
+const maxComposerFiles = 1000;
+
+const rowStatus: Record<FileSendStatus, AttachmentUploadStatus> = {
+  queued: "idle",
+  sending: "uploading",
+  sent: "complete",
+  failed: "failed",
+};
 
 export function FileComposer({
   files,
@@ -29,7 +43,7 @@ export function FileComposer({
   onSend,
   onCancel,
   progress,
-  phase,
+  fileProgress,
 }: {
   files: File[];
   sending: boolean;
@@ -37,7 +51,7 @@ export function FileComposer({
   onSend: (files: File[], expiration?: ExpirationSettings) => Promise<boolean>;
   onCancel: () => void;
   progress: number | null;
-  phase: string;
+  fileProgress: ReadonlyMap<File, FileSendProgress>;
 }) {
   const [expiration, setExpiration] = useState(defaultExpiration);
   const [attachments, setAttachments] = useState<AttachmentUploadItem[]>(() =>
@@ -53,6 +67,13 @@ export function FileComposer({
   const sendingClick = useRef(false);
   const selectedFiles = attachments.flatMap((item) =>
     item.file ? [item.file] : []
+  );
+  const rows = attachments.map((item) => withSendProgress(item, fileProgress));
+  const sentCount = selectedFiles.filter(
+    (file) => fileProgress.get(file)?.status === "sent"
+  ).length;
+  const anyFailed = selectedFiles.some(
+    (file) => fileProgress.get(file)?.status === "failed"
   );
   return (
     <Dialog
@@ -80,9 +101,11 @@ export function FileComposer({
         <div className="max-w-full min-w-0" inert={sending}>
           <AttachmentUpload
             className="max-w-full min-w-0"
-            value={attachments}
-            onValueChange={setAttachments}
-            maxFiles={Number.MAX_SAFE_INTEGER}
+            value={rows}
+            onValueChange={(next) =>
+              setAttachments(next.map((item) => withoutSendProgress(item)))
+            }
+            maxFiles={maxComposerFiles}
             maxFileSize={maxFileBytes}
             disabled={sending}
             title="Choose or drop files"
@@ -111,7 +134,10 @@ export function FileComposer({
         </p>
         {sending ? (
           <output aria-live="polite" className="text-muted-foreground text-sm">
-            {phase} · {Math.round((progress ?? 0) * 100)}%
+            {selectedFiles.length > 1
+              ? `${sentCount} of ${selectedFiles.length} sent`
+              : "Sending"}{" "}
+            · {Math.round((progress ?? 0) * 100)}%
           </output>
         ) : null}
         <StatefulButton
@@ -144,7 +170,7 @@ export function FileComposer({
             );
           }}
         >
-          Send files
+          {anyFailed && !sending ? "Retry failed files" : "Send files"}
         </StatefulButton>
         {sending ? (
           <Button type="button" variant="outline" onClick={onCancel}>
@@ -154,6 +180,31 @@ export function FileComposer({
       </DialogContent>
     </Dialog>
   );
+}
+
+function withSendProgress(
+  item: AttachmentUploadItem,
+  fileProgress: ReadonlyMap<File, FileSendProgress>
+): AttachmentUploadItem {
+  const sent = item.file ? fileProgress.get(item.file) : undefined;
+  if (!sent) {
+    return item;
+  }
+  return {
+    ...item,
+    status: rowStatus[sent.status],
+    progress: sent.ratio,
+    error: sent.error,
+  };
+}
+
+function withoutSendProgress({
+  status: _status,
+  progress: _progress,
+  error: _error,
+  ...item
+}: AttachmentUploadItem): AttachmentUploadItem {
+  return item;
 }
 
 function attachmentKind(type: string): AttachmentUploadKind {

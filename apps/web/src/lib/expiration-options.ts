@@ -1,5 +1,5 @@
 export interface ExpirationOptions {
-  expiresIn: number;
+  expiresIn: number | null;
   maxDownloads: number | null;
 }
 

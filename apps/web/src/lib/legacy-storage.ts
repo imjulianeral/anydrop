@@ -1,5 +1,5 @@
-// Browser storage written before the AnyShare → Phemera rename. Moving it keeps
-// the device identity, its keys, saved link keys and the theme choice.
+import { bestEffort, ignoreFailure } from "./best-effort.ts";
+
 const renamedKeys = [
   ["anyshare.device", "phemera.device"],
   ["anyshare.device-ecdh", "phemera.device-ecdh"],
@@ -29,8 +29,6 @@ const moveKeys = (
   }
 };
 
-// Old tabs hold the staging lock while they write there, so skip it until
-// they finish.
 const removeLegacyStaging = async () => {
   if (!navigator.storage?.getDirectory || !navigator.locks) {
     return;
@@ -49,13 +47,9 @@ const removeLegacyStaging = async () => {
 };
 
 export const migrateLegacyStorage = () => {
-  try {
+  bestEffort(() => {
     moveKeys(localStorage, renamedKeys);
     moveKeys(sessionStorage, renamedSessionKeys);
-  } catch {
-    // Storage can be blocked; the app then starts fresh as before.
-  }
-  removeLegacyStaging().catch(() => {
-    // Nothing left over, or private storage is unavailable.
   });
+  removeLegacyStaging().catch(ignoreFailure);
 };

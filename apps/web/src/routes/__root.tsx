@@ -1,15 +1,23 @@
 import { TanStackDevtools } from "@tanstack/react-devtools";
-import { Outlet, createRootRoute, useRouter } from "@tanstack/react-router";
+import {
+  HeadContent,
+  Outlet,
+  createRootRoute,
+  useRouter,
+} from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 
 import { IslandHost } from "#/components/island-host.tsx";
-import { isRouteModuleLoadError } from "#/lib/short-link.ts";
+import { PwaUpdateIsland } from "#/components/pwa.tsx";
+import { privateHead, routeHead } from "#/lib/seo.ts";
 
 import "../styles.css";
+import { isRouteModuleLoadError } from "#/lib/short-link.ts";
 
 export const Route = createRootRoute({
   component: RootComponent,
+  head: () => routeHead(privateHead()),
   errorComponent: RootErrorBoundary,
 });
 
@@ -43,7 +51,6 @@ function RootErrorBoundary({ error }: ErrorComponentProps) {
         className="rounded-sm text-sm underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4"
         type="button"
         onClick={() => {
-          // Re-runs the route loaders and resets this boundary.
           void router.invalidate();
         }}
       >
@@ -56,8 +63,10 @@ function RootErrorBoundary({ error }: ErrorComponentProps) {
 function RootComponent() {
   return (
     <>
+      <HeadContent />
       <Outlet />
       <IslandHost />
+      <PwaUpdateIsland />
       {import.meta.env.DEV ? (
         <TanStackDevtools
           config={{

@@ -18,7 +18,6 @@ import type { IslandActivity } from "#/lib/island.ts";
 import { formatBytes } from "#/lib/media.ts";
 import { cn } from "#/lib/utils.ts";
 
-/** Rows beyond this collapse into a "N more" line. */
 const MAX_ROWS = 3;
 
 const DIRECTION_LABEL = { upload: "Upload", download: "Download" } as const;
@@ -60,7 +59,6 @@ function transferLook(transfer: FileTransfer): TransferLook {
   };
 }
 
-/** Whole percent while a transfer is measurably moving, otherwise null. */
 function runningPercent(transfer: FileTransfer) {
   if (transfer.status !== "running" || transfer.progress === null) {
     return null;
@@ -68,7 +66,6 @@ function runningPercent(transfer: FileTransfer) {
   return Math.round(transfer.progress * 100);
 }
 
-/** "Uploading · 12 MB / 40 MB · 3 MB/s", or the outcome once it ends. */
 function transferDetail(transfer: FileTransfer) {
   const direction = DIRECTION_LABEL[transfer.direction];
   if (transfer.status === "done") {
@@ -94,7 +91,6 @@ function transferDetail(transfer: FileTransfer) {
   return parts.join(" · ");
 }
 
-/** The pill's short word for a transfer. */
 function compactLabel(transfer: FileTransfer) {
   const percent = runningPercent(transfer);
   if (percent !== null) {
@@ -109,10 +105,6 @@ function compactLabel(transfer: FileTransfer) {
   }[transfer.status];
 }
 
-/**
- * The island activity for file transfers: a progress ring in the pill, and a
- * row per transfer when opened.
- */
 export function transferIslandActivity({
   transfers,
   expanded,
@@ -125,7 +117,6 @@ export function transferIslandActivity({
   if (transfers.length === 0) {
     return null;
   }
-  // The pill follows the first transfer still moving, else the newest.
   const primary =
     transfers.find((item) => item.status === "running") ?? transfers.at(-1);
   if (!primary) {
@@ -189,7 +180,6 @@ function TransferCompact({
   );
 }
 
-/** 25px ring, concentric with the pill's end like the compact icon badge. */
 function ProgressRing({
   transfer,
   tone,
@@ -295,7 +285,6 @@ function TransferRow({
               {transfer.name}
             </span>
             {percent === null ? null : (
-              // Moving numbers stay out of the island's live announcements.
               <span
                 aria-live="off"
                 className="text-muted-foreground shrink-0 text-xs tabular-nums"

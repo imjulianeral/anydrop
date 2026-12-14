@@ -11,12 +11,9 @@ interface Slot {
   y: number;
 }
 
-/** Where an action sits: above the device, or fanned below it. */
 export type SlotPosition = "top" | "below";
 
-// Room between the device and its actions for the device's name.
 const NAME_CLEARANCE = 56;
-// Least space between neighbouring actions, so their labels stay apart too.
 const ACTION_GAP = 16;
 
 const fits = (anchor: RadialAnchor, itemSize: number, { x, y }: Slot) =>
@@ -30,13 +27,6 @@ const at = (angle: number, distance: number): Slot => ({
   y: Math.sin(angle) * distance,
 });
 
-/**
- * Offsets from the device's center for each action, in `positions` order.
- * Top actions sit above the device and the rest fan out below it. Near the
- * viewport edge that layout would clip, so every action moves onto one arc
- * facing the middle of the screen instead, top actions highest. Either way
- * neighbours stay at least `itemSize + ACTION_GAP` apart.
- */
 export function actionSlots(
   anchor: RadialAnchor,
   positions: readonly SlotPosition[],
@@ -76,7 +66,6 @@ export function actionSlots(
     return preferred;
   }
 
-  // The chord between neighbours on the arc is at least itemSize + gap.
   const minStep =
     2 * Math.asin(Math.min(1, (itemSize + ACTION_GAP) / (2 * distance)));
   const step = Math.max(minStep, (2 * Math.PI) / 3 / Math.max(1, count - 1));
@@ -89,7 +78,6 @@ export function actionSlots(
     at(start + index * step, distance)
   ).toSorted((a, b) => a.y - b.y);
 
-  // Highest arc slots go to top actions, the rest keep their order below.
   let nextTop = 0;
   let nextBelow = topCount;
   return positions.map((position) => {

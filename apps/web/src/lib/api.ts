@@ -1,16 +1,14 @@
-import { apiBase } from "#/lib/config.ts";
+import { apiBase, customHostOrigin } from "#/lib/config.ts";
 import type { DeviceKind } from "#/lib/device.ts";
 
+import { ignoreFailure } from "./best-effort.ts";
 import type { ContentSignals } from "./content-signals.ts";
 import type { ExpirationOptions } from "./expiration-options.ts";
 import type { LinkDesign } from "./link-design.ts";
 import { toBase64Url } from "./secret-format.ts";
 import type { Secret } from "./secret-format.ts";
+import { visitParams, visitQuery } from "./visit-params.ts";
 
-/**
- * How this device reaches a peer: one of your saved devices, a teammate's
- * saved device, or a device on the same network.
- */
 export type PeerRelation = "mine" | "team" | "nearby";
 
 export interface Peer {
@@ -20,9 +18,7 @@ export interface Peer {
   device_kind: DeviceKind;
   room_code: string | null;
   last_seen_at: string;
-  /** Whether the device is saved to some account (not necessarily yours). */
   saved?: boolean;
-  /** Present in peer lists; realtime presence events leave it out. */
   relation?: PeerRelation;
 }
 
@@ -65,11 +61,13 @@ export interface UploadedPart {
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly redirect: string | undefined;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, redirect?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.redirect = redirect;
   }
 }
 
@@ -105,15 +103,18 @@ const request = async <T>(
 
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
-    try {
-      const payload = (await response.json()) as { error?: string };
-      if (payload.error) {
-        message = payload.error;
-      }
-    } catch {
-      // Keep the status message.
+    let redirect: string | undefined;
+    const payload = (await response.json().catch(ignoreFailure)) as {
+      error?: string;
+      redirect?: unknown;
+    } | null;
+    if (payload?.error) {
+      message = payload.error;
     }
-    throw new ApiError(message, response.status);
+    if (typeof payload?.redirect === "string") {
+      ({ redirect } = payload);
+    }
+    throw new ApiError(message, response.status, redirect);
   }
 
   if (response.status === 204) {
@@ -162,7 +163,6 @@ export const listPeers = (token: string) =>
 
 export interface DeviceClaim {
   id: string;
-  /** The name the device gets once it's saved. */
   name: string;
   status: "pending" | "accepted" | "declined" | "cancelled";
   expires_at: string;
@@ -171,7 +171,6 @@ export interface DeviceClaim {
   target: Peer;
 }
 
-/** Requests from nearby accounts to save this device. */
 export const listDeviceClaims = (token: string) =>
   request<{ claims: DeviceClaim[] }>("/api/v1/device_claims", {
     token,
@@ -196,9 +195,7 @@ export const answerDeviceClaim = (
 export interface DeviceGroup {
   id: string;
   name: string;
-  /** Null for the team group, which nobody manages from a device. */
   owner_id: string | null;
-  /** `team` is the read-only group of every team member's saved devices. */
   kind: "device" | "team";
   members: Peer[];
 }
@@ -252,10 +249,10 @@ export interface ShortLink {
   track_download?: string;
   view_count: number;
   download_count: number;
-  expires_at: string;
+  expires_at: string | null;
   created_at: string;
-  /** The sender's page design; absent or null keeps the default look. */
   design?: LinkDesign | null;
+  host?: string | null;
 }
 
 export interface LinkStat {
@@ -269,8 +266,12 @@ export interface LinkEventOccurrence {
   kind: "view" | "download";
 }
 
-export const shortPageUrl = (code: string, masterKey?: Uint8Array) =>
-  `${globalThis.location.origin}/s/${code}${masterKey ? `#${toBase64Url(masterKey)}` : ""}`;
+export const shortPageUrl = (
+  code: string,
+  masterKey?: Uint8Array,
+  host?: string | null
+) =>
+  `${host ? customHostOrigin(host) : globalThis.location.origin}/s/${code}${masterKey ? `#${toBase64Url(masterKey)}` : ""}`;
 
 export const createTextTransfer = (
   token: string,
@@ -292,7 +293,7 @@ export const createTextTransfer = (
       kind: "text",
       body: input.body,
       secret: input.secret,
-      expires_in: input.expiration?.expiresIn,
+      expires_in: input.expiration?.expiresIn ?? undefined,
       max_downloads: input.expiration?.maxDownloads,
       password: input.password,
     },
@@ -321,7 +322,7 @@ export const createFileTransfer = (
       byte_size: input.byteSize,
       content_type: input.contentType,
       secret: input.secret,
-      expires_in: input.expiration?.expiresIn,
+      expires_in: input.expiration?.expiresIn ?? undefined,
       max_downloads: input.expiration?.maxDownloads,
     },
   });
@@ -401,7 +402,8 @@ export const createShortLink = (
     token,
     body: {
       url,
-      expires_in: expiration?.expiresIn,
+      expires_in:
+        expiration?.expiresIn === null ? "never" : expiration?.expiresIn,
       max_downloads: expiration?.maxDownloads,
       password,
     },
@@ -412,7 +414,7 @@ export const unlockShortLink = (code: string, password: string) =>
     `/api/v1/short_links/${encodeURIComponent(code)}/unlock`,
     {
       method: "POST",
-      body: { password },
+      body: { ...visitParams(), password },
     }
   );
 
@@ -432,7 +434,7 @@ export const deleteShortLink = (token: string, code: string) =>
 
 export const getShortLink = (code: string) =>
   request<{ short_link: ShortLink }>(
-    `/api/v1/short_links/${encodeURIComponent(code)}`
+    `/api/v1/short_links/${encodeURIComponent(code)}${visitQuery(visitParams())}`
   );
 
 export const getShortLinkStats = (token: string, code: string) =>

@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "./*.ts",
+    "../src/lib/sw-routing.ts",
+    "../src/lib/share-target.ts"
+  ],
+  "compilerOptions": {
+    "lib": ["ES2022", "WebWorker"],
+    "types": []
+  }
+}

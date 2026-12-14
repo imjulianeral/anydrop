@@ -176,97 +176,101 @@ export function ShortLinkPage() {
 
   return (
     <PageShell design={drop.design} layout="split">
-      <div className="short-link-body flex h-full min-h-0 flex-col gap-3 md:gap-4">
-        <div className="flex shrink-0 flex-col gap-1.5 md:gap-2">
-          <p className="text-muted-foreground text-xs font-medium tracking-widest uppercase">
-            Shared file
-          </p>
-          <h1 className="text-3xl font-semibold tracking-tight text-balance lg:text-4xl">
-            {drop.track_download ? "Your file is here." : "Your shared file."}
-          </h1>
-          <p className="short-link-description text-muted-foreground text-sm leading-relaxed">
-            Download it to keep a copy on your device.
-          </p>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <div className="short-link-folder mt-4 flex shrink-0 items-center justify-center md:min-h-0 md:flex-1">
-            <FolderComponent className="h-auto" size="sm" />
-          </div>
-          <section
-            aria-label="File name"
-            className="short-link-scroll max-h-16 shrink-0 overflow-y-auto rounded-sm text-center focus-visible:outline-2 focus-visible:outline-offset-2"
-            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Long names scroll, so keyboard users need to reach the region.
-            tabIndex={0}
-          >
-            <h2 className="text-lg leading-snug font-medium [overflow-wrap:anywhere]">
-              {displayFilename(drop.filename, "Shared file")}
-            </h2>
-          </section>
-          <Separator />
-          <dl className="flex shrink-0 flex-col gap-2 text-sm">
-            <div className="flex justify-between gap-6">
-              <dt className="text-muted-foreground shrink-0">File size</dt>
-              <dd className="text-right tabular-nums">
-                {drop.byte_size === 0
-                  ? "0 B"
-                  : formatBytes(drop.byte_size) || "Not available"}
-              </dd>
-            </div>
-            {drop.content_type ? (
-              <div className="flex justify-between gap-6">
-                <dt className="text-muted-foreground shrink-0">File type</dt>
-                <dd
-                  className="min-w-0 truncate text-right"
-                  title={drop.content_type}
-                >
-                  {drop.content_type}
-                </dd>
-              </div>
-            ) : null}
-            <div className="flex justify-between gap-6">
-              <dt className="text-muted-foreground shrink-0">Availability</dt>
-              <dd className="text-right">
-                <ExpiryCountdown
-                  createdAt={drop.created_at}
-                  expiresAt={drop.expires_at}
-                />
-              </dd>
-            </div>
-          </dl>
-          <Separator />
-        </div>
-        <div className="flex shrink-0 flex-col gap-3">
-          {drop.track_download ? (
-            <MagneticButtonLink
-              className="w-full focus-visible:outline-2 focus-visible:outline-offset-4"
-              href={resolveAssetUrl(drop.track_download)}
-              magneticClassName="w-full"
-              onClick={() =>
-                noteBrowserDownload(
-                  displayFilename(drop.filename, "Shared file")
-                )
-              }
-              rel="noopener"
-              size="lg"
-              target="_blank"
-            >
-              <Download aria-hidden="true" className="size-4" />
-              Download file
-            </MagneticButtonLink>
-          ) : (
-            <output
-              aria-live="polite"
-              className="text-muted-foreground block text-sm"
-            >
-              This file is not available to download.
-            </output>
-          )}
-          <p className="short-link-description text-muted-foreground text-center text-xs leading-relaxed">
-            This link is temporary. Save your file before it expires.
-          </p>
-        </div>
-      </div>
+      <SharedFile drop={drop} />
     </PageShell>
+  );
+}
+
+export function SharedFile({ drop }: { drop: ShortLink }) {
+  return (
+    <div className="short-link-body flex h-full min-h-0 flex-col gap-3 md:gap-4">
+      <div className="flex shrink-0 flex-col gap-1.5 md:gap-2">
+        <p className="text-muted-foreground text-xs font-medium tracking-widest uppercase">
+          Shared file
+        </p>
+        <h1 className="text-3xl font-semibold tracking-tight text-balance lg:text-4xl">
+          {drop.track_download ? "Your file is here." : "Your shared file."}
+        </h1>
+        <p className="short-link-description text-muted-foreground text-sm leading-relaxed">
+          Download it to keep a copy on your device.
+        </p>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <div className="short-link-folder mt-4 flex shrink-0 items-center justify-center md:min-h-0 md:flex-1">
+          <FolderComponent className="h-auto" size="sm" />
+        </div>
+        <section
+          aria-label="File name"
+          className="short-link-scroll max-h-16 shrink-0 overflow-y-auto rounded-sm text-center focus-visible:outline-2 focus-visible:outline-offset-2"
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Long names scroll, so keyboard users need to reach the region.
+          tabIndex={0}
+        >
+          <h2 className="text-lg leading-snug font-medium [overflow-wrap:anywhere]">
+            {displayFilename(drop.filename, "Shared file")}
+          </h2>
+        </section>
+        <Separator />
+        <dl className="flex shrink-0 flex-col gap-2 text-sm">
+          <div className="flex justify-between gap-6">
+            <dt className="text-muted-foreground shrink-0">File size</dt>
+            <dd className="text-right tabular-nums">
+              {drop.byte_size === 0
+                ? "0 B"
+                : formatBytes(drop.byte_size) || "Not available"}
+            </dd>
+          </div>
+          {drop.content_type ? (
+            <div className="flex justify-between gap-6">
+              <dt className="text-muted-foreground shrink-0">File type</dt>
+              <dd
+                className="min-w-0 truncate text-right"
+                title={drop.content_type}
+              >
+                {drop.content_type}
+              </dd>
+            </div>
+          ) : null}
+          <div className="flex justify-between gap-6">
+            <dt className="text-muted-foreground shrink-0">Availability</dt>
+            <dd className="text-right">
+              <ExpiryCountdown
+                createdAt={drop.created_at}
+                expiresAt={drop.expires_at}
+              />
+            </dd>
+          </div>
+        </dl>
+        <Separator />
+      </div>
+      <div className="flex shrink-0 flex-col gap-3">
+        {drop.track_download ? (
+          <MagneticButtonLink
+            className="w-full focus-visible:outline-2 focus-visible:outline-offset-4"
+            href={resolveAssetUrl(drop.track_download)}
+            magneticClassName="w-full"
+            onClick={() =>
+              noteBrowserDownload(displayFilename(drop.filename, "Shared file"))
+            }
+            rel="noopener"
+            size="lg"
+            target="_blank"
+          >
+            <Download aria-hidden="true" className="size-4" />
+            Download file
+          </MagneticButtonLink>
+        ) : (
+          <output
+            aria-live="polite"
+            className="text-muted-foreground block text-sm"
+          >
+            This file is not available to download.
+          </output>
+        )}
+        <p className="short-link-description text-muted-foreground text-center text-xs leading-relaxed">
+          This link is temporary. Save your file before it expires.
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -277,7 +281,7 @@ function SharedMessage({
 }: {
   body: string;
   createdAt: string;
-  expiresAt: string;
+  expiresAt: string | null;
 }) {
   const scrollRef = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ container: scrollRef });
@@ -347,7 +351,7 @@ function SharedMessage({
 
 type PageShellLayout = "default" | "split";
 
-function PageShell({
+export function PageShell({
   children,
   design,
   layout = "default",

@@ -1,4 +1,40 @@
 import { ApiError } from "./api.ts";
+import { isCustomHost, websiteOrigin } from "./config.ts";
+
+export const teamDomainRedirect = (
+  caught: unknown,
+  location: Pick<Location, "hash" | "search">
+): string | null => {
+  if (!(caught instanceof ApiError) || caught.redirect === undefined) {
+    return null;
+  }
+  try {
+    const target = new URL(caught.redirect);
+    if (
+      !["http:", "https:"].includes(target.protocol) ||
+      !target.pathname.startsWith("/s/")
+    ) {
+      return null;
+    }
+    target.search = location.search;
+    target.hash = location.hash;
+    return target.toString();
+  } catch {
+    return null;
+  }
+};
+
+export const mainSiteRedirect = (
+  location: Pick<Location, "hash" | "hostname" | "pathname" | "search">
+): string | null => {
+  if (!isCustomHost(location.hostname) || location.pathname.startsWith("/s/")) {
+    return null;
+  }
+  return `${websiteOrigin()}${location.pathname}${location.search}${location.hash}`;
+};
+
+export const shortLinkHomeUrl = (): string =>
+  isCustomHost() ? `${websiteOrigin()}/` : "/";
 
 export const shortLinkLoadErrorMessage = (caught: unknown): string => {
   if (

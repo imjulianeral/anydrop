@@ -9,6 +9,8 @@ import {
 import type { PartTarget, UploadedPart, UploadTarget } from "#/lib/api.ts";
 import type { ContentSignals } from "#/lib/content-signals.ts";
 
+import { ignoreFailure } from "./best-effort.ts";
+
 const concurrency = 3;
 const attempts = 3;
 const partTimeout = 10 * 60 * 1000;
@@ -72,14 +74,33 @@ export const uploadFile = async (
   } catch (error) {
     controller.abort(error);
     if (target.type === "multipart" && !completing) {
-      try {
-        await abortMultipartUpload(token, transferId);
-      } catch {
-        // The bucket lifecycle removes parts if cleanup cannot reach the backend.
-      }
+      await abortMultipartUpload(token, transferId).catch(ignoreFailure);
     }
     throw error;
   }
+};
+
+export const multipartRanges = (
+  fileSize: number,
+  partSize: number,
+  partCount: number
+): (readonly [start: number, end: number])[] => {
+  if (
+    !Number.isSafeInteger(partSize) ||
+    partSize < 5 * 1024 * 1024 ||
+    partSize > 5 * 1024 ** 3 - 5 * 1024 ** 2 ||
+    !Number.isSafeInteger(partCount) ||
+    partCount < 1 ||
+    partCount > 10_000 ||
+    Math.ceil(fileSize / partSize) !== partCount
+  ) {
+    throw new Error("Invalid multipart upload configuration");
+  }
+  return Array.from(
+    { length: partCount },
+    (_unused, index) =>
+      [index * partSize, Math.min((index + 1) * partSize, fileSize)] as const
+  );
 };
 
 const uploadParts = async (
@@ -94,18 +115,12 @@ const uploadParts = async (
     () => startMultipartUpload(token, transferId, signal),
     signal
   );
-  const { part_size: partSize, part_count: partCount } = upload;
-  if (
-    !Number.isSafeInteger(partSize) ||
-    partSize < 5 * 1024 * 1024 ||
-    partSize > 5 * 1024 ** 3 - 5 * 1024 ** 2 ||
-    !Number.isSafeInteger(partCount) ||
-    partCount < 1 ||
-    partCount > 10_000 ||
-    Math.ceil(file.size / partSize) !== partCount
-  ) {
-    throw new Error("Invalid multipart upload configuration");
-  }
+  const ranges = multipartRanges(
+    file.size,
+    upload.part_size,
+    upload.part_count
+  );
+  const partCount = ranges.length;
 
   const parts = Array.from<UploadedPart>({ length: partCount });
   const loaded = Array.from({ length: partCount }, () => 0);
@@ -122,13 +137,10 @@ const uploadParts = async (
       signal.throwIfAborted();
       const index = nextPart;
       nextPart += 1;
-      const chunk = file.slice(
-        index * partSize,
-        Math.min((index + 1) * partSize, file.size)
-      );
+      const [start, end] = ranges[index] ?? [0, 0];
+      const chunk = file.slice(start, end);
       const progress = (bytes: number) => reportProgress(index, bytes);
 
-      // Each attempt signs just this part, so long uploads never depend on old URLs.
       // oxlint-disable-next-line no-await-in-loop
       const etag = await retry(async () => {
         progress(0);
@@ -160,7 +172,6 @@ const uploadParts = async (
       }
     }
   );
-  // Wait for every PUT to stop before aborting the remote upload.
   const results = await Promise.allSettled(workers);
   const failed = results.find((result) => result.status === "rejected");
   if (failed?.status === "rejected") {

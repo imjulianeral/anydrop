@@ -1,15 +1,18 @@
-import { describe, expect, it, vi } from "vitest";
-
-import { resolveAssetUrl } from "./api.ts";
-
-vi.mock(import("./config.ts"), () => ({
-  apiBase: "https://api.example.test",
-  cableUrl: () => "",
-  maxFileBytes: 0,
-  maxTextBytes: 0,
-}));
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 describe("download URLs", () => {
+  let resolveAssetUrl: (url: string) => string = String;
+
+  beforeAll(async () => {
+    vi.stubEnv("VITE_API_URL", "https://api.example.test");
+    vi.resetModules();
+    ({ resolveAssetUrl } = await import("./api.ts"));
+  });
+
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("keeps decrypted file downloads in the browser when the API uses another origin", () => {
     const url = "blob:https://app.example.test/decrypted-file";
     expect(resolveAssetUrl(url)).toBe(url);

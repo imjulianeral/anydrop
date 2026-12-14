@@ -11,7 +11,6 @@ export function AccountAvatar({
   picture,
 }: {
   className?: string;
-  /** The Google profile photo; the shader shows when missing or while loading. */
   picture?: string | null;
 }) {
   return (

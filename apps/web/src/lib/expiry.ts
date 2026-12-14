@@ -29,7 +29,7 @@ export const parseInstant = (
 export const itemExpired = (
   item: {
     status?: string;
-    expires_at?: string;
+    expires_at?: string | null;
     max_downloads?: number | null;
     download_count?: number;
   },
@@ -51,7 +51,7 @@ export interface RemainingLabelOptions {
 }
 
 export const remainingLabel = (
-  expiresAt: string,
+  expiresAt: string | null,
   now = Date.now(),
   options: RemainingLabelOptions = {}
 ): string => {
@@ -82,7 +82,7 @@ const GREEN_REMAINING = 0.66;
 const YELLOW_REMAINING = 0.33;
 
 export const remainingRatio = (
-  expiresAt: string,
+  expiresAt: string | null,
   createdAt: string,
   now = Date.now()
 ): number | null => {

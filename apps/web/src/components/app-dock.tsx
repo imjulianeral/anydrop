@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 
 import { AccountMenu } from "#/components/account-menu.tsx";
@@ -6,6 +7,8 @@ import { Button } from "#/components/motion/button/base.tsx";
 import { Dock, DockItem, DockSeparator } from "#/components/motion/dock.tsx";
 import { ThemeToggle } from "#/components/motion/theme-toggle.tsx";
 import { Tooltip } from "#/components/motion/tooltip.tsx";
+import { InstallAppButton, usePwa } from "#/components/pwa.tsx";
+import { DollarSign } from "#/components/rune-icons.tsx";
 import type { RuneIcon } from "#/components/rune-icons.tsx";
 import { cn } from "#/lib/utils.ts";
 
@@ -25,6 +28,8 @@ const NO_ACTIONS: DockAction[] = [];
 export function AppDock({ actions = NO_ACTIONS }: { actions?: DockAction[] }) {
   const panelOpen = actions.some((action) => action.active);
   const { session } = useAccountSession();
+  const { installable } = usePwa();
+  const showPricing = session !== null && session.user === null;
 
   return (
     <nav
@@ -67,6 +72,31 @@ export function AppDock({ actions = NO_ACTIONS }: { actions?: DockAction[] }) {
           );
         })}
         <DockSeparator />
+        {showPricing ? (
+          <DockItem>
+            <DockTooltip label="Pricing">
+              <Link
+                to="/pricing"
+                aria-label="Pricing"
+                className={cn(actionClassName, "text-foreground")}
+              >
+                <DollarSign className="size-5" />
+              </Link>
+            </DockTooltip>
+          </DockItem>
+        ) : null}
+        {installable ? (
+          <DockItem>
+            <DockTooltip label="Install app">
+              <InstallAppButton
+                className={cn(
+                  actionClassName,
+                  "text-foreground hover:text-foreground hover:bg-transparent"
+                )}
+              />
+            </DockTooltip>
+          </DockItem>
+        ) : null}
         <DockItem>
           <DockTooltip label="Switch theme">
             <ThemeToggle
@@ -87,7 +117,6 @@ export function AppDock({ actions = NO_ACTIONS }: { actions?: DockAction[] }) {
   );
 }
 
-/** Labels a dock button from above, filling the item so the hit area holds. */
 function DockTooltip({
   label,
   children,

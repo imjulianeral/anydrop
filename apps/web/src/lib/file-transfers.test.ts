@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   beginFileTransfer,
@@ -7,7 +7,15 @@ import {
 } from "./file-transfers.ts";
 
 describe("file transfer progress", () => {
-  it("uses measured progress and keeps completion visible briefly", async () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("uses measured progress and keeps completion visible briefly", () => {
     const transfer = beginFileTransfer({
       direction: "upload",
       name: "photo.png",
@@ -27,13 +35,13 @@ describe("file transfer progress", () => {
       progress: 1,
       status: "done",
     });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 2550);
-    });
+    vi.advanceTimersByTime(2000);
+    expect(getFileTransfers()).toHaveLength(1);
+    vi.advanceTimersByTime(500);
     expect(getFileTransfers()).toHaveLength(0);
   });
 
-  it("shows a browser download handoff without inventing completion", async () => {
+  it("shows a browser download handoff without inventing completion", () => {
     noteBrowserDownload("report.pdf");
     expect(getFileTransfers().at(-1)).toMatchObject({
       direction: "download",
@@ -41,9 +49,9 @@ describe("file transfer progress", () => {
       progress: null,
       status: "handoff",
     });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 1850);
-    });
+    vi.advanceTimersByTime(1500);
+    expect(getFileTransfers()).toHaveLength(1);
+    vi.advanceTimersByTime(300);
     expect(getFileTransfers()).toHaveLength(0);
   });
 });

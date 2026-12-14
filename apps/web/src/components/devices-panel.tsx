@@ -6,12 +6,14 @@ import { useAccountDevices } from "#/components/account-devices.tsx";
 import { useAccountSession } from "#/components/account-session.tsx";
 import { InlineRename } from "#/components/account/inline-rename.tsx";
 import { useAppSession } from "#/components/app-session.tsx";
+import { AssistantAccess } from "#/components/assistant-access.tsx";
 import { Button } from "#/components/motion/button/base.tsx";
 import type { ButtonProps } from "#/components/motion/button/base.tsx";
 import { StatefulButton } from "#/components/motion/button/stateful.tsx";
 import { Input } from "#/components/motion/input.tsx";
 import { Loader } from "#/components/motion/loader.tsx";
 import { Tooltip } from "#/components/motion/tooltip.tsx";
+import { PulseDot } from "#/components/pulse-dot.tsx";
 import { Monitor, Smartphone, Tablet } from "#/components/rune-icons.tsx";
 import {
   claimablePeers,
@@ -32,15 +34,9 @@ const kindIcon = {
   tablet: Tablet,
 } as const;
 
-/**
- * Save the devices you own. Saved devices reach each other from any network;
- * everything else is only visible on the same network. Guests see the same
- * panel with every option locked behind an account.
- */
 export function DevicesPanel({
   savingPeerId = null,
 }: {
-  /** Opens this nearby device's save form right away. */
   savingPeerId?: string | null;
 }) {
   const { self, peers } = useAppSession();
@@ -48,7 +44,6 @@ export function DevicesPanel({
     useAccountDevices();
   const nearby = claimablePeers(peers);
   const otherDevices = devices.filter((device) => device.id !== self.id);
-  // Only a saved device can save others (unknown while loading, so not yet).
   const saveThisFirst = signedIn && current !== null && current !== "mine";
 
   return (
@@ -115,6 +110,12 @@ export function DevicesPanel({
           </LockedButton>
         )}
       </PanelSection>
+
+      {signedIn ? (
+        <PanelSection title="AI assistants">
+          <AssistantAccess />
+        </PanelSection>
+      ) : null}
     </section>
   );
 }
@@ -136,16 +137,10 @@ function PanelSection({
   );
 }
 
-/**
- * A control guests can see but not use. Hovering, focusing or tapping it
- * explains why, and activating it opens account creation. It stays focusable
- * (`aria-disabled`, not `disabled`) so keyboard and pointer users both reach
- * the explanation.
- */
 export function LockedButton({ className, children, ...props }: ButtonProps) {
   const { openAccountMenu } = useAccountSession();
   return (
-    <Tooltip content={GUEST_HINT} side="top" wrapperClassName="w-fit">
+    <Tooltip content={GUEST_HINT} side="top">
       <Button
         {...props}
         aria-disabled="true"
@@ -273,7 +268,6 @@ function NearbyDevice({
 }: {
   peer: Peer;
   startSaving: boolean;
-  /** This device isn't saved yet, so it can't ask to save others. */
   blocked: boolean;
   pending: DeviceClaim | undefined;
 }) {
@@ -405,11 +399,7 @@ function NearbySaveButton({
   }
   if (blocked) {
     return (
-      <Tooltip
-        content="Save this device first"
-        side="top"
-        wrapperClassName="w-fit"
-      >
+      <Tooltip content="Save this device first" side="top">
         <Button
           variant="outline"
           size="sm"
@@ -537,12 +527,13 @@ function DeviceRow({
       <span className="bg-muted relative mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full">
         <Icon className="size-4" aria-hidden="true" />
         {online === undefined ? null : (
-          <span
-            aria-hidden="true"
+          <PulseDot
+            pulse={online}
             className={cn(
-              "border-background absolute right-0 bottom-0 size-2.5 rounded-full border-2",
-              online ? "bg-success" : "bg-muted-foreground"
+              "absolute right-0.5 bottom-0.5 size-1.5",
+              online ? "text-success" : "text-muted-foreground"
             )}
+            dotClassName="ring-background ring-2"
           />
         )}
       </span>

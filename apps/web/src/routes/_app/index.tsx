@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { ShareApp } from "#/components/share-app.tsx";
+import { PAGES, pageHead, routeHead } from "#/lib/seo.ts";
 
 const panels = ["dashboard", "devices", "team"] as const;
 
@@ -19,6 +20,7 @@ export const Route = createFileRoute("/_app/")({
     panel: panels.find((panel) => panel === search.panel),
   }),
   component: Home,
+  head: () => routeHead(pageHead(PAGES.home)),
 });
 
 function Home() {

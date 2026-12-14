@@ -1,5 +1,3 @@
-import { argon2id } from "hash-wasm";
-
 import { wrapMasterKey } from "./device-crypto.ts";
 import {
   unlockError,
@@ -16,6 +14,9 @@ import type {
   V3Base,
   BufferedSecret,
 } from "./secret-format.ts";
+
+const loadArgon2id = () =>
+  import("#/lib/wasm/argon2.ts").then((module) => module.argon2id);
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -136,7 +137,9 @@ const deriveKey = async (
   password: string,
   secret: BufferedSecret
 ): Promise<CryptoKey> => {
-  const raw = await argon2id({
+  const raw = await (
+    await loadArgon2id()
+  )({
     password,
     salt: fromBase64(secret.salt),
     memorySize: secret.memory,
@@ -247,7 +250,9 @@ export const deriveContentKey = async (
       throw new Error(unlockError);
     }
     salt = new Uint8Array(
-      await argon2id({
+      await (
+        await loadArgon2id()
+      )({
         password,
         salt: fromBase64(secret.salt),
         memorySize: 65_536,
@@ -272,8 +277,6 @@ export const deriveContentKey = async (
           name: "HKDF",
           hash: "SHA-256",
           salt: new Uint8Array(salt),
-          // The anyshare: labels predate the rename; changing them breaks
-          // every existing Secret.
           info: encoder.encode("anyshare:v3:content"),
         },
         ikm,

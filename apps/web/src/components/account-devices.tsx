@@ -30,14 +30,11 @@ import { attempt } from "#/lib/attempt.ts";
 import { island } from "#/lib/island.ts";
 
 interface AccountDevicesValue {
-  /** False for guests: every saved-device action needs an account. */
   signedIn: boolean;
   loading: boolean;
   error: string | null;
   devices: SavedDevice[];
-  /** Save requests this account sent that are still waiting for an answer. */
   outgoing: DeviceClaim[];
-  /** Whether this browser's device is saved to the signed-in account. */
   current: CurrentDeviceStatus | null;
   refresh: () => Promise<void>;
   saveThisDevice: (name: string) => Promise<void>;
@@ -62,12 +59,6 @@ export function useAccountDevices() {
   return value;
 }
 
-/**
- * Saved devices for the signed-in account. Recognition happens here: once
- * someone signs in, the server says whether this browser's device is already
- * theirs. Nothing is saved automatically, so signing in on a friend's device
- * leaves it alone.
- */
 export function AccountDevicesProvider({ children }: { children: ReactNode }) {
   const { session, refresh: refreshAccount } = useAccountSession();
   const { token, self, subscribeToEvents } = useAppSession();
@@ -76,8 +67,6 @@ export function AccountDevicesProvider({ children }: { children: ReactNode }) {
   const [outgoing, setOutgoing] = useState<DeviceClaim[]>([]);
   const [current, setCurrent] = useState<CurrentDeviceStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Which account the state above belongs to, so a sign-out or account
-  // switch never shows the previous person's devices.
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const version = useRef(0);
 
@@ -158,7 +147,6 @@ export function AccountDevicesProvider({ children }: { children: ReactNode }) {
     [subscribeToEvents, userId, self.id, refresh]
   );
 
-  // Every account change needs a fresh CSRF token from the account session.
   const csrf = useCallback(async () => {
     const latest = await refreshAccount();
     if (!latest.user) {

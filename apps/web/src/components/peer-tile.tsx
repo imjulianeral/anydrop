@@ -1,13 +1,12 @@
 import { BookmarkMinus, BookmarkPlus } from "lucide-react";
 import { useInView } from "motion/react";
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 
+import { DeviceOrbShader } from "#/components/device-orb-shader.tsx";
 import { Button } from "#/components/motion/button/index.tsx";
 import { MorphFab } from "#/components/motion/morph-fab.tsx";
-import { ShaderBackground } from "#/components/motion/shader-background.tsx";
 import { Copy, ArrowUpRight } from "#/components/rune-icons.tsx";
 import type { Peer } from "#/lib/api.ts";
-import { deviceShader } from "#/lib/device-shader.ts";
 import { cn } from "#/lib/utils.ts";
 
 export function PeerTile({
@@ -31,23 +30,26 @@ export function PeerTile({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onShowItems: () => void;
-  /** Present for devices nobody has saved yet. */
   onSave?: (peer: Peer) => void;
-  /** Present for devices saved to this account. */
   onRemove?: (peer: Peer) => void;
   onCenter: () => void;
 }) {
   const tileRef = useRef<HTMLDivElement>(null);
   const inView = useInView(tileRef);
-  const shader = deviceShader(peer.id);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const menuOpen = open && !disabled;
+  const [engaged, setEngaged] = useState(false);
+  const active = engaged || selected || menuOpen;
 
   return (
     <div
       ref={tileRef}
       className="relative flex size-full flex-col items-center"
+      onPointerEnter={() => setEngaged(true)}
+      onPointerLeave={() => setEngaged(false)}
+      onFocus={() => setEngaged(true)}
+      onBlur={() => setEngaged(false)}
     >
       <Button
         ref={triggerRef}
@@ -81,12 +83,7 @@ export function PeerTile({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
         >
-          {inView ? (
-            <ShaderBackground
-              variant={shader}
-              {...(shader === "dot-grid" ? {} : { speed: 0.3 })}
-            />
-          ) : null}
+          {inView ? <DeviceOrbShader id={peer.id} active={active} /> : null}
         </span>
       </Button>
       <MorphFab

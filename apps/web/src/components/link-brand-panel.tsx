@@ -10,11 +10,8 @@ import {
 import type { LinkDesign } from "#/lib/link-design.ts";
 import { cn } from "#/lib/utils.ts";
 
-/**
- * The branded side of a short link page: the sender's logo, title and
- * background, or Phemera's own when they haven't designed one. The editor
- * renders the same panel as its preview.
- */
+const PANEL_MAX_PIXELS = 1440 * 900;
+
 export function LinkBrandPanel({
   design,
   split,
@@ -22,9 +19,7 @@ export function LinkBrandPanel({
   className,
 }: {
   design: LinkDesign | null | undefined;
-  /** Full-height column beside the content, rather than a short banner. */
   split: boolean;
-  /** Inside the editor: no links out, and the headline always shows. */
   preview?: boolean;
   className?: string;
 }) {
@@ -57,6 +52,7 @@ export function LinkBrandPanel({
         ) : (
           <ShaderBackground
             className="absolute inset-0"
+            maxPixelCount={PANEL_MAX_PIXELS}
             {...linkShaderProps(
               current.background === "image"
                 ? "neuro-noise"

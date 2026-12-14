@@ -19,15 +19,17 @@ export function TextComposer({
   onOpenChange,
   peerName,
   sending,
+  initialText = "",
   onSend,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   peerName: string;
   sending: boolean;
+  initialText?: string;
   onSend: (body: string, expiration?: ExpirationSettings) => Promise<boolean>;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [expiration, setExpiration] = useState(defaultExpiration);
 
   return (

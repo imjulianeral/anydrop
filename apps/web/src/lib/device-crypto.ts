@@ -1,3 +1,4 @@
+import { bestEffortAsync } from "./best-effort.ts";
 import { fromBase64, isKeyWrap, toBase64 } from "./secret-format.ts";
 import type { KeyWrap } from "./secret-format.ts";
 
@@ -8,53 +9,56 @@ export const loadDeviceKeyPair = async (): Promise<{
   publicSpki: string;
   privateKey: CryptoKey;
 }> => {
-  // Web Locks prevent two fresh tabs from publishing different identities.
   if (navigator.locks) {
     return await navigator.locks.request(ECDH_STORAGE_KEY, loadOrCreate);
   }
   return await loadOrCreate();
 };
 
+const restoreKeyPair = async (stored: string) => {
+  const value: unknown = JSON.parse(stored);
+  if (
+    value &&
+    typeof value === "object" &&
+    "v" in value &&
+    value.v === 1 &&
+    "private" in value &&
+    typeof value.private === "string" &&
+    "public" in value &&
+    typeof value.public === "string"
+  ) {
+    const privateBytes = fromBase64(value.private);
+    try {
+      const publicBytes = fromBase64(value.public);
+      if (
+        toBase64(privateBytes) !== value.private ||
+        toBase64(publicBytes) !== value.public
+      ) {
+        throw new Error("Invalid device key encoding.");
+      }
+      await crypto.subtle.importKey("spki", publicBytes, curve, false, []);
+      const privateKey = await crypto.subtle.importKey(
+        "pkcs8",
+        privateBytes,
+        curve,
+        false,
+        ["deriveBits"]
+      );
+      return { publicSpki: value.public, privateKey };
+    } finally {
+      privateBytes.fill(0);
+    }
+  }
+  return null;
+};
+
 const loadOrCreate = async () => {
   const stored = localStorage.getItem(ECDH_STORAGE_KEY);
-  if (stored) {
-    try {
-      const value: unknown = JSON.parse(stored);
-      if (
-        value &&
-        typeof value === "object" &&
-        "v" in value &&
-        value.v === 1 &&
-        "private" in value &&
-        typeof value.private === "string" &&
-        "public" in value &&
-        typeof value.public === "string"
-      ) {
-        const privateBytes = fromBase64(value.private);
-        try {
-          const publicBytes = fromBase64(value.public);
-          if (
-            toBase64(privateBytes) !== value.private ||
-            toBase64(publicBytes) !== value.public
-          ) {
-            throw new Error("Invalid device key encoding.");
-          }
-          await crypto.subtle.importKey("spki", publicBytes, curve, false, []);
-          const privateKey = await crypto.subtle.importKey(
-            "pkcs8",
-            privateBytes,
-            curve,
-            false,
-            ["deriveBits"]
-          );
-          return { publicSpki: value.public, privateKey };
-        } finally {
-          privateBytes.fill(0);
-        }
-      }
-    } catch {
-      /* Replace an unreadable device identity. */
-    }
+  const restored = stored
+    ? await bestEffortAsync(() => restoreKeyPair(stored))
+    : null;
+  if (restored) {
+    return restored;
   }
   const pair = await crypto.subtle.generateKey(curve, true, ["deriveBits"]);
   const privateBytes = new Uint8Array(
@@ -109,7 +113,6 @@ const wrappingKey = async (privateKey: CryptoKey, publicSpki: string) => {
         name: "HKDF",
         hash: "SHA-256",
         salt: new Uint8Array(),
-        // Kept from before the rename; changing it breaks existing wraps.
         info: new TextEncoder().encode("anyshare:v3:wrap"),
       },
       ikm,
@@ -129,7 +132,6 @@ export const wrapMasterKey = async (
   if (masterKey.length !== 32) {
     throw new Error("Invalid master key.");
   }
-  // A non-exportable private CryptoKey has no raw buffer to erase.
   const ephemeral = await crypto.subtle.generateKey(curve, false, [
     "deriveBits",
   ]);

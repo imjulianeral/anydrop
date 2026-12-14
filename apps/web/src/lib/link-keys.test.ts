@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { linkPageUrl, loadLinkKey, rememberLinkKey } from "./link-keys.ts";
 import {
@@ -10,26 +10,20 @@ import {
 
 describe("fragment keys", () => {
   beforeEach(() => {
-    const storage = new Map<string, string>();
-    vi.stubGlobal("localStorage", {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => storage.set(key, value),
-    });
-    vi.stubGlobal("location", { origin: "https://phemera.test" });
+    localStorage.clear();
   });
-  afterEach(() => vi.unstubAllGlobals());
 
   it("copies the complete URL in the creating browser only", () => {
     const key = crypto.getRandomValues(new Uint8Array(32));
     const code = "ABC1234";
-    expect(linkPageUrl(code)).toBe("https://phemera.test/s/ABC1234");
+    expect(linkPageUrl(code)).toBe(`${location.origin}/s/ABC1234`);
     rememberLinkKey(code, key);
     expect(linkPageUrl(code)).toMatch(/\/s\/ABC1234#[A-Za-z0-9_-]{43}$/u);
     expect(parseFragmentKey(new URL(linkPageUrl(code)).hash)).toStrictEqual(
       key
     );
     expect(loadLinkKey(code)).toStrictEqual(key);
-    expect(linkPageUrl("URL1234")).toBe("https://phemera.test/s/URL1234");
+    expect(linkPageUrl("URL1234")).toBe(`${location.origin}/s/URL1234`);
   });
 
   it("round-trips canonical Base64url", () => {

@@ -16,22 +16,16 @@ export type GuestTab = "signin" | "signup";
 
 type MenuOpener = (tab?: GuestTab) => void;
 
-/** How the dock's account menu hears from the rest of the app. */
 export interface AccountMenuHandlers {
   open: MenuOpener;
-  /** The page's first session, once, such as a Google result to show. */
   loaded: (session: AccountSession) => void;
 }
 
 interface AccountSessionValue {
-  /** Null until the first load finishes. */
   session: AccountSession | null;
-  /** The account service could not be reached; guest sharing still works. */
   unavailable: boolean;
   refresh: () => Promise<AccountSession>;
-  /** Opens the dock's account menu, optionally on a guest tab. */
   openAccountMenu: MenuOpener;
-  /** The account menu registers itself here; returns an unregister. */
   registerAccountMenu: (handlers: AccountMenuHandlers) => () => void;
 }
 
@@ -51,7 +45,6 @@ export function AccountSessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<AccountSession | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const menu = useRef<AccountMenuHandlers | null>(null);
-  // The first session waits here if the menu hasn't mounted yet.
   const undelivered = useRef<AccountSession | null>(null);
 
   useEffect(() => {

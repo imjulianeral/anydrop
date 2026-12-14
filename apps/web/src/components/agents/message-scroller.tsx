@@ -1,7 +1,8 @@
 "use client";
 // beui.dev/components/agents/message-scroller
 
-import { useReducedMotion } from "motion/react";
+import { ArrowDown } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   useCallback,
   useEffect,
@@ -13,8 +14,27 @@ import type { ComponentPropsWithRef, Ref } from "react";
 
 import { PreviewRail } from "#/components/motion/preview-rail.tsx";
 import type { PreviewRailItem } from "#/components/motion/preview-rail.tsx";
-import { assignRef } from "#/lib/refs.ts";
+import { Tooltip } from "#/components/motion/tooltip.tsx";
+import { EASE_OUT } from "#/lib/ease.ts";
+import { useMessages } from "#/lib/i18n.tsx";
+import { assignRef } from "#/lib/merge-refs.ts";
 import { cn } from "#/lib/utils.ts";
+
+// The jump button rises in from the bottom edge and drops back out, faster.
+const JUMP_IN = { duration: 0.2, ease: EASE_OUT } as const;
+const JUMP_OUT = { duration: 0.14, ease: EASE_OUT } as const;
+
+export const messageScrollerMessages = {
+  label: "Conversation",
+  jumpToLatest: "Jump to latest",
+  navigationLabel: "Message navigation",
+  preview: "Message",
+  goToUser: "Go to user message {index} of {total}",
+  goToAssistant: "Go to assistant message {index} of {total}",
+  goToMessage: "Go to conversation message {index} of {total}",
+};
+
+export type MessageScrollerMessages = typeof messageScrollerMessages;
 
 const PREVIEW_TITLE_LENGTH = 56;
 const PREVIEW_DESCRIPTION_LENGTH = 88;
@@ -40,11 +60,12 @@ function getMessageText(message: HTMLElement) {
 
 function getMessagePreview(
   message: HTMLElement,
+  emptyLabel: string,
   assistantResponse?: HTMLElement
 ) {
   const text = getMessageText(message);
   if (!text) {
-    return { label: "Message", description: undefined };
+    return { label: emptyLabel, description: undefined };
   }
 
   if (text.length <= PREVIEW_TITLE_LENGTH) {
@@ -92,20 +113,30 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
   busy?: boolean;
   /** Adds a compact rail for navigating between rendered Message rows. */
   navigation?: "rail";
+  /** Shows a button back to the latest message once the reader scrolls up. Default true. */
+  jumpButton?: boolean;
   /** Accessible label for the optional message navigation rail. */
   navigationLabel?: string;
+  /** Classes merged onto the scrolling viewport. */
   viewportClassName?: string;
+  /** Classes merged onto the log element that wraps the messages. */
   contentClassName?: string;
+  /** Classes merged onto the navigation rail, used with `navigation="rail"`. */
   railClassName?: string;
+  /** Ref to the scrolling viewport element. */
   viewportRef?: Ref<HTMLElement>;
+  /** Extra props for the scrolling viewport. Its event handlers still run. */
   viewportProps?: Omit<
     ComponentPropsWithRef<"section">,
     "children" | "className" | "ref"
   >;
+  /** Extra props for the log element that wraps the messages. */
   contentProps?: Omit<
     ComponentPropsWithRef<"div">,
     "children" | "className" | "ref"
   >;
+  /** Override any built-in string. */
+  labels?: Partial<MessageScrollerMessages>;
 }
 
 export function MessageScroller({
@@ -113,10 +144,11 @@ export function MessageScroller({
   followThreshold = 56,
   smooth = true,
   onFollowChange,
-  label = "Conversation",
+  label,
   busy,
   navigation,
-  navigationLabel = "Message navigation",
+  jumpButton = true,
+  navigationLabel,
   viewportClassName,
   contentClassName,
   railClassName,
@@ -125,9 +157,14 @@ export function MessageScroller({
   contentProps,
   className,
   children,
+  labels,
   ...props
 }: MessageScrollerProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = Boolean(useReducedMotion());
+  const t = useMessages("messageScroller", messageScrollerMessages, labels);
+  const names = scrollerNames(t, label, navigationLabel);
+  // Read by the stable rail sync so inline `labels` don't rebuild it each render.
+  const tRef = useRef(t);
   const viewportRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(followOutput);
@@ -141,6 +178,8 @@ export function MessageScroller({
   const [railItems, setRailItems] = useState<PreviewRailItem[]>([]);
   const [activeRailId, setActiveRailId] = useState("");
   const [railOverflowing, setRailOverflowing] = useState(false);
+  // Mirrors followingRef for rendering: the jump button shows while false.
+  const [atLiveEdge, setAtLiveEdge] = useState(true);
   const {
     onScroll: onViewportScroll,
     onWheel: onViewportWheel,
@@ -163,6 +202,7 @@ export function MessageScroller({
         return;
       }
       followingRef.current = next;
+      setAtLiveEdge(next);
       onFollowChange?.(next);
     },
     [onFollowChange]
@@ -239,13 +279,20 @@ export function MessageScroller({
               .slice(index + 1)
               .find((candidate) => candidate.dataset.from === "assistant")
           : undefined;
-      const preview = getMessagePreview(message, assistantResponse);
+      const preview = getMessagePreview(
+        message,
+        tRef.current("preview"),
+        assistantResponse
+      );
 
       return {
         id,
         label: preview.label,
         description: preview.description,
-        ariaLabel: `Go to ${sender} message ${index + 1} of ${messages.length}`,
+        ariaLabel: tRef.current(goToKey(sender), {
+          index: index + 1,
+          total: messages.length,
+        }),
       };
     });
 
@@ -280,28 +327,59 @@ export function MessageScroller({
     });
   }, [navigation, syncRailItems, updateActiveRailItem]);
 
-  const scrollToEnd = useCallback((behavior: ScrollBehavior) => {
-    const viewport = viewportRef.current;
-    if (!viewport) {
-      return;
-    }
+  useLayoutEffect(() => {
+    tRef.current = t;
+    scheduleRailSync();
+  }, [t, scheduleRailSync]);
 
-    programmaticScrollRef.current = true;
-    if (typeof viewport.scrollTo === "function") {
-      viewport.scrollTo({ top: viewport.scrollHeight, behavior });
-    } else {
-      viewport.scrollTop = viewport.scrollHeight;
-    }
-    if (scrollTimerRef.current) {
-      window.clearTimeout(scrollTimerRef.current);
-    }
-    scrollTimerRef.current = window.setTimeout(
-      () => {
+  // A scroll this component started must not read as the reader scrolling
+  // away. A smooth scroll can outlast any fixed guess, so the flag clears on
+  // `scrollend`; the timer is the fallback where that event doesn't exist.
+  const releaseAfterScroll = useCallback(
+    (viewport: HTMLElement, behavior: ScrollBehavior) => {
+      if (scrollTimerRef.current) {
+        window.clearTimeout(scrollTimerRef.current);
+      }
+      const release = () => {
         programmaticScrollRef.current = false;
-      },
-      behavior === "smooth" ? 320 : 0
-    );
-  }, []);
+        viewport.removeEventListener("scrollend", release);
+        if (scrollTimerRef.current) {
+          window.clearTimeout(scrollTimerRef.current);
+        }
+      };
+      if (behavior !== "smooth") {
+        scrollTimerRef.current = window.setTimeout(release, 0);
+        return;
+      }
+      const hasScrollEnd = "onscrollend" in window;
+      if (hasScrollEnd) {
+        viewport.addEventListener("scrollend", release);
+      }
+      scrollTimerRef.current = window.setTimeout(
+        release,
+        hasScrollEnd ? 1200 : 320
+      );
+    },
+    []
+  );
+
+  const scrollToEnd = useCallback(
+    (behavior: ScrollBehavior) => {
+      const viewport = viewportRef.current;
+      if (!viewport) {
+        return;
+      }
+
+      programmaticScrollRef.current = true;
+      if (typeof viewport.scrollTo === "function") {
+        viewport.scrollTo({ top: viewport.scrollHeight, behavior });
+      } else {
+        viewport.scrollTop = viewport.scrollHeight;
+      }
+      releaseAfterScroll(viewport, behavior);
+    },
+    [releaseAfterScroll]
+  );
 
   const handleScroll = useCallback(() => {
     const viewport = viewportRef.current;
@@ -440,24 +518,16 @@ export function MessageScroller({
       } else {
         viewport.scrollTop = top;
       }
-      if (scrollTimerRef.current) {
-        window.clearTimeout(scrollTimerRef.current);
-      }
-      scrollTimerRef.current = window.setTimeout(
-        () => {
-          programmaticScrollRef.current = false;
-        },
-        behavior === "smooth" ? 320 : 0
-      );
+      releaseAfterScroll(viewport, behavior);
     },
-    [railItems, reduce, scrollToEnd, setFollowing, smooth]
+    [railItems, reduce, releaseAfterScroll, scrollToEnd, setFollowing, smooth]
   );
 
   const viewport = (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- These handlers only observe scrolling in the region.
     <section
       ref={setViewportRef}
-      aria-label={label}
+      aria-label={names.label}
       {...restViewportProps}
       onScroll={(event) => {
         handleScroll();
@@ -500,16 +570,22 @@ export function MessageScroller({
     </section>
   );
 
+  const jumpToLatest = () => {
+    setFollowing(true);
+    scrollToEnd(reduce || !smooth ? "auto" : "smooth");
+  };
+  const showJump = jumpButton && followOutput && !atLiveEdge;
+
   return (
     <div
       data-slot="message-scroller"
-      className={cn("min-h-0", className)}
+      className={cn("relative min-h-0", className)}
       {...props}
     >
       {navigation === "rail" ? (
         <PreviewRail
           items={railOverflowing ? railItems : []}
-          label={navigationLabel}
+          label={names.navigation}
           activeId={activeRailId}
           onItemSelect={scrollToRailItem}
           previewSide="before"
@@ -531,6 +607,55 @@ export function MessageScroller({
       ) : (
         viewport
       )}
+      {/* Back to the live edge, once the reader has scrolled away from it. */}
+      <AnimatePresence>
+        {showJump ? (
+          <motion.div
+            key="jump"
+            initial={
+              reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.95 }
+            }
+            animate={{ opacity: 1, y: 0, scale: 1, transition: JUMP_IN }}
+            exit={
+              reduce
+                ? { opacity: 0, transition: JUMP_OUT }
+                : { opacity: 0, y: 8, scale: 0.95, transition: JUMP_OUT }
+            }
+            className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
+          >
+            <Tooltip content={t("jumpToLatest")} side="top">
+              <button
+                type="button"
+                onClick={jumpToLatest}
+                aria-label={t("jumpToLatest")}
+                // Card fill and the strong border: it floats over messages
+                // that share the background, and must read as a control.
+                className="bg-card text-muted-foreground hover:text-foreground focus-visible:ring-ring pointer-events-auto inline-flex size-8 items-center justify-center rounded-full border border-(--color-border-strong) shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] transition-colors outline-none focus-visible:ring-2 active:scale-[0.97]"
+              >
+                <ArrowDown aria-hidden="true" className="size-4" />
+              </button>
+            </Tooltip>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
+}
+
+function goToKey(sender: string | undefined) {
+  if (sender === "user") {
+    return "goToUser";
+  }
+  return sender === "assistant" ? "goToAssistant" : "goToMessage";
+}
+
+function scrollerNames(
+  t: (key: "label" | "navigationLabel") => string,
+  label: string | undefined,
+  navigationLabel: string | undefined
+) {
+  return {
+    label: label ?? t("label"),
+    navigation: navigationLabel ?? t("navigationLabel"),
+  };
 }

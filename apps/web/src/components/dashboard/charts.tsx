@@ -18,15 +18,14 @@ import type {
   SeriesPoint,
 } from "#/lib/dashboard.ts";
 
-/** Series colours, from the colorblind-checked sets in styles.css. */
 export const seriesColors = {
   views: "var(--series-blue)",
   downloads: "var(--series-orange)",
   created: "var(--series-aqua)",
   members: "var(--series-green)",
+  visitors: "var(--series-violet)",
 } as const;
 
-/** Link kinds get their own hues so the By type ring never reads as a metric. */
 export const kindColors: Record<LinkKind, string> = {
   text: "var(--series-violet)",
   file: "var(--series-magenta)",
@@ -52,7 +51,6 @@ const activitySeries = [
 
 const activityRows = rowsFor(activitySeries);
 
-/** Names each colour in a chart, so identity never rests on hue alone. */
 function SeriesLegend({
   series,
 }: {
@@ -155,7 +153,6 @@ export function WeekdayChart({
   );
 }
 
-/** Nearby's own pair; the Sent and Received figures above the bars name them. */
 export const nearbyColors = {
   sent: seriesColors.views,
   received: seriesColors.downloads,
@@ -172,7 +169,6 @@ const shortDay = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
 });
 
-/** Nearby sends per day, or per week once the range has too many days for bars. */
 export const nearbyBars = (
   daily: Dashboard["nearby"]["daily"],
   days: string[]
@@ -220,7 +216,6 @@ export function NearbyChart({
 
 const kindOrder: LinkKind[] = ["text", "file", "url"];
 
-/** Links created per type; hovering a ring shows its count in the middle. */
 export function KindRing({
   byKind,
   metric,
@@ -280,7 +275,6 @@ const growthRows = rowsFor([
   { key: "members", label: "Members", color: seriesColors.members },
 ]);
 
-/** Team size over time: a step each day someone joined, held until the next. */
 export const growthSeries = (
   growth: { day: string; members: number }[],
   range: DayRange

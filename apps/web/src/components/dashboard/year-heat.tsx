@@ -18,11 +18,9 @@ import type {
   YearDay,
 } from "#/lib/dashboard.ts";
 
-// One week column is a 16px cell plus a 4px gap.
 const WEEK_PX = 20;
 const MIN_WEEKS = 8;
 
-/** As many weeks as fit at full cell size, so phones show recent months. */
 function useFittingWeeks() {
   const ref = useRef<HTMLDivElement>(null);
   const [weeks, setWeeks] = useState(HEAT_WEEKS);
@@ -59,7 +57,6 @@ const toCells = (
   return last ? { start, end: last } : { start };
 };
 
-/** One hue per metric, matching its series; "both" gets a hue of its own. */
 const metricColors: Record<HeatMetric, string> = {
   both: "var(--series-green)",
   views: seriesColors.views,
@@ -81,10 +78,6 @@ const rangeLabel = new Intl.DateTimeFormat(undefined, {
 const formatDay = (day: string) =>
   rangeLabel.format(new Date(`${day}T00:00:00Z`));
 
-/**
- * A year of activity, one cell per day. Clicking a day and then another
- * narrows the rest of the dashboard to that span.
- */
 export function YearHeat({
   year,
   end,

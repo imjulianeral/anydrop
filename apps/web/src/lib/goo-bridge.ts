@@ -1,4 +1,3 @@
-/** A shrinking vector neck replaces a per-frame blur over the whole menu. */
 const REACH = 72;
 
 export function gooBridge(

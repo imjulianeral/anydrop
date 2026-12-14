@@ -30,7 +30,7 @@ export function LargeSecretContent({
   item: {
     byte_size?: number | null;
     download?: { url: string };
-    expires_at: string;
+    expires_at: string | null;
   };
   secret: StreamSecret | StreamV3Secret;
   masterKey?: Uint8Array;
@@ -73,7 +73,6 @@ export function LargeSecretContent({
       await attempt(
         async () => {
           const download = validateDownload(item, supported);
-          // The picker must run in the click handler, before other asynchronous work.
           const handle = save
             ? await pickSecretDestination(filename)
             : undefined;
@@ -112,7 +111,6 @@ export function LargeSecretContent({
             return;
           }
           setInfo(result.info);
-          // Reuse this download grant when saving after the metadata request.
           downloadUrl.current = result.downloadUrl;
           if (!save) {
             unlockedPassword.current = password;
@@ -287,7 +285,7 @@ const validateDownload = (
   item: {
     download?: { url: string };
     byte_size?: number | null;
-    expires_at: string;
+    expires_at: string | null;
   },
   supported: boolean
 ) => {
@@ -296,9 +294,11 @@ const validateDownload = (
       "This browser cannot save large Secrets. Use a browser with file-save support, such as desktop Chrome or Edge."
     );
   }
-  const expiry = Date.parse(item.expires_at);
-  if (!Number.isFinite(expiry) || expiry <= Date.now()) {
-    throw new Error("This Secret has expired.");
+  if (item.expires_at !== null) {
+    const expiry = Date.parse(item.expires_at);
+    if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+      throw new Error("This Secret has expired.");
+    }
   }
   if (!item.download?.url || !item.byte_size) {
     throw new Error("This Secret file is not available yet.");

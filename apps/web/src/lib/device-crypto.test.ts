@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   ECDH_STORAGE_KEY,
@@ -14,8 +14,6 @@ const pair = () =>
   ]);
 
 describe("device key delivery", () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   it("wraps a master key for only the recipient", async () => {
     const recipient = await pair();
     const stranger = await pair();
@@ -36,12 +34,7 @@ describe("device key delivery", () => {
   });
 
   it("persists the device identity and replaces corrupt storage", async () => {
-    const storage = new Map<string, string>([[ECDH_STORAGE_KEY, "broken"]]);
-    vi.stubGlobal("localStorage", {
-      getItem: (key: string) => storage.get(key) ?? null,
-      setItem: (key: string, value: string) => storage.set(key, value),
-    });
-    vi.stubGlobal("navigator", {});
+    localStorage.setItem(ECDH_STORAGE_KEY, "broken");
     const first = await loadDeviceKeyPair();
     const next = await loadDeviceKeyPair();
     expect(next.publicSpki).toBe(first.publicSpki);

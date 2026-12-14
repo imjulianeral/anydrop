@@ -1,26 +1,40 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
+import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowRight,
+  CreditCard,
   Fingerprint,
   LogOut,
+  Mail,
   ShieldCheck,
   UserPlus,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AccountAvatar } from "#/components/account-avatar.tsx";
 import { useAccountSession } from "#/components/account-session.tsx";
 import type { GuestTab } from "#/components/account-session.tsx";
-import { GoogleIcon } from "#/components/account/google-icon.tsx";
+import {
+  EmailForm,
+  EmailSent,
+  emailFlowCopy,
+} from "#/components/account/email-forms.tsx";
+import type {
+  EmailFlow,
+  SentEmail,
+} from "#/components/account/email-forms.tsx";
 import { InlineRename } from "#/components/account/inline-rename.tsx";
 import {
   PasskeyChooser,
   passkeyFlowCopy,
 } from "#/components/account/passkey-chooser.tsx";
 import type { PasskeyFlow } from "#/components/account/passkey-chooser.tsx";
+import { PasswordCheck } from "#/components/account/password-section.tsx";
+import { PlanPanel } from "#/components/account/plan-panel.tsx";
+import { ProviderIcon } from "#/components/account/provider-icon.tsx";
 import { SecurityPanel } from "#/components/account/security-panel.tsx";
 import { Button as ActionButton } from "#/components/motion/button/base.tsx";
 import { MorphingModal } from "#/components/motion/morphing-modal.tsx";
@@ -43,40 +57,51 @@ import {
 } from "#/components/ui/dialog.tsx";
 import { attempt } from "#/lib/attempt.ts";
 import {
+  OAUTH_LABELS,
+  accountPicture,
   addPasskey,
   deleteAccount,
+  enabledProviders,
   isAccountNotFound,
   isReauthRequired,
+  linkedProviders,
   logout,
   reauthenticateWithPasskey,
   removePasskey,
+  removePassword,
   renamePasskey,
+  requestPasswordReset,
+  resendConfirmation,
+  setPassword,
   signalAccount,
+  signInWithEmail,
   signInWithPasskey,
+  signUpWithEmail,
   signUpWithPasskey,
-  startGoogle,
-  unlinkGoogle,
+  startOAuth,
+  unlinkOAuth,
   updateProfile,
 } from "#/lib/auth.ts";
 import type {
   AccountSession,
   AccountUser,
+  OAuthProvider,
   PasskeyAuthenticator,
 } from "#/lib/auth.ts";
+import { bestEffort } from "#/lib/best-effort.ts";
+import { PLAN_LABELS, takeBillingReturn } from "#/lib/billing.ts";
+import type { BillingReturn } from "#/lib/billing.ts";
+import { takePlanChoice, takePlanChoiceFromUrl } from "#/lib/plans.ts";
+import type { PlanChoice } from "#/lib/plans.ts";
 
-type View = "home" | "security" | PasskeyFlow;
+type View = "home" | "security" | "plan" | PasskeyFlow | EmailFlow;
 
-/** Remembers which view to reopen after a Google redirect. */
 const RESUME_KEY = "phemera:account-view";
 
 const resumableViews = new Set<View>(["security", "add"]);
 
 function rememberView(view: View) {
-  try {
-    sessionStorage.setItem(RESUME_KEY, view);
-  } catch {
-    // Storage can be unavailable; the menu then reopens on the profile.
-  }
+  bestEffort(() => sessionStorage.setItem(RESUME_KEY, view));
 }
 
 function takeRememberedView(): View | null {
@@ -89,39 +114,75 @@ function takeRememberedView(): View | null {
   }
 }
 
+const BILLING_RETURN_NOTICES: Record<BillingReturn, string | null> = {
+  canceled: "Checkout was canceled. Your plan hasn’t changed.",
+  portal: null,
+  success: "Thanks! Your plan is active as soon as Creem confirms the payment.",
+};
+
+function reopenAfterRedirect(current: AccountSession) {
+  const resumeView = takeRememberedView();
+  const billingReturn = takeBillingReturn();
+  if (current.user && billingReturn) {
+    return {
+      awaitingPlan: billingReturn === "success",
+      error: null,
+      notice: BILLING_RETURN_NOTICES[billingReturn],
+      view: "plan" as View,
+    };
+  }
+  if (current.error || current.notice) {
+    return {
+      awaitingPlan: false,
+      error: current.error,
+      notice: current.notice,
+      view: current.user && resumeView ? resumeView : ("home" as View),
+    };
+  }
+  return null;
+}
+
 const describeError = (error: unknown) =>
   error instanceof Error
     ? error.message
     : "Something went wrong. Please try again.";
 
-/** Google and passkey options for one guest tab. */
 function GuestOptions({
   mode,
   session,
   busy,
   passkeysSupported,
-  onGoogle,
+  onProvider,
   onPasskey,
+  onEmail,
 }: {
   mode: GuestTab;
   session: AccountSession | null;
   busy: boolean;
   passkeysSupported: boolean;
-  onGoogle: () => void;
+  onProvider: (provider: OAuthProvider) => void;
   onPasskey: () => void;
+  onEmail: () => void;
 }) {
   const signingIn = mode === "signin";
+  const providers = enabledProviders(session);
   return (
     <>
-      {session?.google_enabled ? (
-        <ActionButton className="w-full" disabled={busy} onClick={onGoogle}>
-          <GoogleIcon />
-          {signingIn ? "Sign in with Google" : "Sign up with Google"}
+      {providers.map((provider, index) => (
+        <ActionButton
+          key={provider}
+          variant={index === 0 ? "primary" : "outline"}
+          className="w-full"
+          disabled={busy}
+          onClick={() => onProvider(provider)}
+        >
+          <ProviderIcon provider={provider} />
+          {`${signingIn ? "Sign in" : "Sign up"} with ${OAUTH_LABELS[provider]}`}
         </ActionButton>
-      ) : null}
-      {session && !session.google_enabled ? (
+      ))}
+      {session && providers.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          Google sign-in is currently unavailable.
+          Google and GitHub sign-in are currently unavailable.
         </p>
       ) : null}
       <ActionButton
@@ -143,48 +204,149 @@ function GuestOptions({
           HTTPS.
         </p>
       )}
+      <ActionButton
+        variant="outline"
+        className="w-full"
+        disabled={busy}
+        onClick={onEmail}
+      >
+        <Mail aria-hidden="true" className="size-4" />
+        {signingIn ? "Sign in with email" : "Sign up with email"}
+      </ActionButton>
+      {signingIn ? null : (
+        <p className="text-muted-foreground text-xs leading-relaxed">
+          Your account keeps your name and how you sign in. The{" "}
+          <Link className="text-foreground underline" to="/privacy">
+            privacy notice
+          </Link>{" "}
+          explains what we collect and your rights. By creating an account you
+          agree to the{" "}
+          <Link className="text-foreground underline" to="/terms">
+            terms of service
+          </Link>
+          .
+        </p>
+      )}
     </>
   );
 }
 
-/** What the header says for each view. */
-function headerCopy(
-  view: View,
-  user: AccountUser | null | undefined,
-  guestTab: GuestTab
-) {
-  if (view === "signin" || view === "signup" || view === "add") {
-    return passkeyFlowCopy[view];
-  }
-  if (view === "security") {
-    return {
-      title: "Sign-in & security",
-      description: "Passkeys and accounts you can sign in with.",
-    };
-  }
-  if (user) {
-    return { title: "Your profile", description: "Your account, at a glance." };
-  }
-  return guestTab === "signin"
-    ? {
-        title: "Welcome back",
-        description: "Sign in with Google or a passkey.",
-      }
-    : {
-        title: "Create your Phemera account",
-        description: "Use Google, or just a name and a passkey.",
-      };
+function isPasskeyFlow(view: View): view is PasskeyFlow {
+  return view === "signin" || view === "signup" || view === "add";
 }
 
-/** "2 passkeys · Google": the ways this account can sign in. */
+function isEmailFlow(view: View): view is EmailFlow {
+  return (
+    view === "email-signin" ||
+    view === "email-signup" ||
+    view === "email-forgot"
+  );
+}
+
+type Screen =
+  | { kind: "check-password"; csrfToken: string }
+  | { kind: "sent"; sent: SentEmail }
+  | { kind: "email"; flow: EmailFlow }
+  | { kind: "passkey"; flow: PasskeyFlow }
+  | { kind: "security"; user: AccountUser }
+  | { kind: "plan" }
+  | { kind: "home"; user: AccountUser }
+  | { kind: "guest" };
+
+function screenFor(state: {
+  view: View;
+  user: AccountUser | null | undefined;
+  sent: SentEmail | null;
+  passwordCheckToken: string | null;
+}): Screen {
+  const { view, user, sent, passwordCheckToken } = state;
+  if (passwordCheckToken !== null) {
+    return { csrfToken: passwordCheckToken, kind: "check-password" };
+  }
+  if (sent) {
+    return { kind: "sent", sent };
+  }
+  if (isEmailFlow(view)) {
+    return { flow: view, kind: "email" };
+  }
+  if (isPasskeyFlow(view)) {
+    return { flow: view, kind: "passkey" };
+  }
+  if (!user) {
+    return { kind: "guest" };
+  }
+  if (view === "security") {
+    return { kind: "security", user };
+  }
+  return view === "plan" ? { kind: "plan" } : { kind: "home", user };
+}
+
+const GUEST_COPY: Record<GuestTab, { title: string; description: string }> = {
+  signin: {
+    title: "Welcome back",
+    description: "Sign in with Google, GitHub, a passkey or your email.",
+  },
+  signup: {
+    title: "Create your Phemera account",
+    description: "Use Google, GitHub, a passkey, or an email and a password.",
+  },
+};
+
+function screenCopy(screen: Screen, guestTab: GuestTab) {
+  switch (screen.kind) {
+    case "check-password": {
+      return {
+        title: "Confirm it’s you",
+        description: "Enter your password to continue.",
+      };
+    }
+    case "sent": {
+      return {
+        title: "Check your inbox",
+        description: "One more step, in your email.",
+      };
+    }
+    case "email": {
+      return emailFlowCopy[screen.flow];
+    }
+    case "passkey": {
+      return passkeyFlowCopy[screen.flow];
+    }
+    case "security": {
+      return {
+        title: "Sign-in & security",
+        description: "Passkeys, your password and accounts you sign in with.",
+      };
+    }
+    case "plan": {
+      return {
+        title: "Plan & billing",
+        description: "What your plan includes, and the others to choose from.",
+      };
+    }
+    case "home": {
+      return {
+        title: "Your profile",
+        description: "Your account, at a glance.",
+      };
+    }
+    default: {
+      return GUEST_COPY[guestTab];
+    }
+  }
+}
+
 function signInSummary(user: AccountUser) {
   const count = user.passkeys.length;
   const methods: string[] = [];
   if (count > 0) {
     methods.push(`${count} ${count === 1 ? "passkey" : "passkeys"}`);
   }
-  if (user.google) {
-    methods.push("Google");
+  for (const provider of linkedProviders(user)) {
+    methods.push(OAUTH_LABELS[provider]);
+  }
+  if (user.password?.confirmed) {
+    methods.push("Password");
   }
   return methods.join(" · ");
 }
@@ -196,6 +358,7 @@ function AccountHome({
   onRename,
   onAddPasskey,
   onOpenSecurity,
+  onOpenPlan,
   onSignOut,
 }: {
   user: AccountUser;
@@ -204,12 +367,13 @@ function AccountHome({
   onRename: (name: string) => Promise<boolean>;
   onAddPasskey: () => void;
   onOpenSecurity: () => void;
+  onOpenPlan: () => void;
   onSignOut: () => void;
 }) {
   return (
     <div className="flex flex-col gap-5" aria-busy={busy}>
       <div className="flex items-center gap-4 py-2">
-        <AccountAvatar className="size-12" picture={user.google?.picture} />
+        <AccountAvatar className="size-12" picture={accountPicture(user)} />
         <div className="min-w-0 flex-1">
           <InlineRename
             value={user.name}
@@ -234,8 +398,8 @@ function AccountHome({
             <div className="flex flex-col gap-1">
               <p className="text-sm font-medium">Create a passkey</p>
               <p className="text-muted-foreground text-xs leading-relaxed">
-                Sign in faster with your fingerprint, face or screen lock — and
-                without Google.
+                Sign in faster with your fingerprint, face or screen lock.
+                Nothing to remember or type.
               </p>
             </div>
           </div>
@@ -262,6 +426,22 @@ function AccountHome({
         </span>
         <ArrowRight aria-hidden="true" className="size-4" />
       </ActionButton>
+      <ActionButton
+        variant="secondary"
+        className="h-auto w-full justify-between py-2.5"
+        onClick={onOpenPlan}
+      >
+        <CreditCard aria-hidden="true" className="size-4" />
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left">
+          <span>Plan & billing</span>
+          <span className="text-muted-foreground text-xs font-normal">
+            {user.team && user.team.role !== "owner"
+              ? `Through ${user.team.name}`
+              : PLAN_LABELS[user.plan]}
+          </span>
+        </span>
+        <ArrowRight aria-hidden="true" className="size-4" />
+      </ActionButton>
       <p className="text-muted-foreground text-xs leading-relaxed">
         Your transfer history stays with this browser. Signing in does not
         restore another device’s history.
@@ -279,15 +459,11 @@ function AccountHome({
   );
 }
 
-function isPasskeyFlow(view: View): view is PasskeyFlow {
-  return view === "signin" || view === "signup" || view === "add";
-}
-
 function TriggerIcon({ user }: { user: AccountUser | null | undefined }) {
   if (!user) {
     return <CircleUser className="size-5" />;
   }
-  return <AccountAvatar picture={user.google?.picture} />;
+  return <AccountAvatar picture={accountPicture(user)} />;
 }
 
 function AccountMessages({
@@ -322,13 +498,20 @@ export function AccountMenu() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [signupName, setSignupName] = useState("");
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState<SentEmail | null>(null);
+  const passwordCheck = useRef<((confirmed: boolean) => void) | null>(null);
+  const [passwordCheckToken, setPasswordCheckToken] = useState<string | null>(
+    null
+  );
   const [guestTab, setGuestTab] = useState<GuestTab>("signin");
+  const [awaitingPlan, setAwaitingPlan] = useState(false);
+  const [planChoice, setPlanChoice] = useState<PlanChoice | null>(null);
   const passkeysSupported = browserSupportsWebAuthn();
   const user = session?.user;
-  const { title, description } = headerCopy(view, user, guestTab);
+  const screen = screenFor({ passwordCheckToken, sent, user, view });
+  const { title, description } = screenCopy(screen, guestTab);
 
-  // The page's first session can reopen the menu with a Google result or an
-  // error, and other parts of the app (such as Your devices) open it too.
   useEffect(
     () =>
       registerAccountMenu({
@@ -345,14 +528,31 @@ export function AccountMenu() {
           if (current.user) {
             signalAccount(current.rp_id, current.user);
           }
-          const resumeView = takeRememberedView();
           if (current.error_code === "account_not_found") {
             setGuestTab("signup");
           }
-          if (current.error || current.notice) {
-            setErrorMessage(current.error);
-            setNotice(current.notice);
-            setView(current.user && resumeView ? resumeView : "home");
+          const arriving = takePlanChoiceFromUrl();
+          const choice = current.user ? takePlanChoice() : null;
+          if (choice) {
+            setPlanChoice(choice);
+            setView("plan");
+            setOpen(true);
+            return;
+          }
+          if (arriving) {
+            setGuestTab("signup");
+            setNotice(
+              `Create an account or sign in to choose ${PLAN_LABELS[arriving.plan]}.`
+            );
+            setOpen(true);
+            return;
+          }
+          const reopen = reopenAfterRedirect(current);
+          if (reopen) {
+            setErrorMessage(reopen.error);
+            setNotice(reopen.notice);
+            setAwaitingPlan(reopen.awaitingPlan);
+            setView(reopen.view);
             setOpen(true);
           }
         },
@@ -369,13 +569,22 @@ export function AccountMenu() {
   const go = (next: View) => {
     setErrorMessage(null);
     setNotice(null);
+    setSent(null);
     setView(next);
   };
 
-  /**
-   * Runs an account action with the latest session. The action returns the
-   * success message to show, or null when it navigated away (Google).
-   */
+  const askPassword = (csrfToken: string) =>
+    new Promise<boolean>((resolve) => {
+      passwordCheck.current = resolve;
+      setPasswordCheckToken(csrfToken);
+    });
+
+  const finishPasswordCheck = (confirmed: boolean) => {
+    passwordCheck.current?.(confirmed);
+    passwordCheck.current = null;
+    setPasswordCheckToken(null);
+  };
+
   const run = async (
     action: (current: AccountSession) => Promise<string | null>,
     nextView?: View
@@ -385,7 +594,8 @@ export function AccountMenu() {
     setNotice(null);
     await attempt(
       async () => {
-        const message = await action(await refresh());
+        const before = await refresh();
+        const message = await action(before);
         if (message === null) {
           return;
         }
@@ -394,7 +604,11 @@ export function AccountMenu() {
           signalAccount(updated.rp_id, updated.user);
         }
         setNotice(message);
-        if (nextView) {
+        const choice = !before.user && updated.user ? takePlanChoice() : null;
+        if (choice) {
+          setPlanChoice(choice);
+          setView("plan");
+        } else if (nextView) {
           setView(nextView);
         }
       },
@@ -405,11 +619,6 @@ export function AccountMenu() {
     );
   };
 
-  /**
-   * Performs a sensitive change. When the server asks for a fresh check, the
-   * person confirms with one of their passkeys (or Google, if they have none)
-   * and the change is retried — no separate "verify" step to manage.
-   */
   const sensitive = async (
     current: AccountSession,
     change: (csrfToken: string) => Promise<unknown>,
@@ -428,8 +637,18 @@ export function AccountMenu() {
       await change(current.csrf_token);
       return true;
     }
+    if (current.user?.password?.confirmed) {
+      if (!(await askPassword(current.csrf_token))) {
+        return false;
+      }
+      await change(current.csrf_token);
+      return true;
+    }
     rememberView(resumeView);
-    await startGoogle(current.csrf_token, "reauth");
+    const [provider = "google"] = current.user
+      ? linkedProviders(current.user)
+      : [];
+    await startOAuth(current.csrf_token, provider, "reauth");
     return false;
   };
 
@@ -476,6 +695,71 @@ export function AccountMenu() {
       flow === "add" ? "security" : "home"
     );
 
+  const submitEmail = (
+    flow: EmailFlow,
+    values: { name: string; password: string }
+  ) =>
+    run(async (current) => {
+      const address = email.trim();
+      if (flow === "email-signup") {
+        await signUpWithEmail(current.csrf_token, {
+          email: address,
+          name: values.name.trim(),
+          password: values.password,
+        });
+        setSent({ email: address, kind: "confirm" });
+        return null;
+      }
+      if (flow === "email-forgot") {
+        await requestPasswordReset(current.csrf_token, address);
+        setSent({ email: address, kind: "reset" });
+        return null;
+      }
+      const result = await signInWithEmail(
+        current.csrf_token,
+        address,
+        values.password
+      );
+      if (result === "unconfirmed") {
+        setSent({ email: address, kind: "confirm" });
+        return null;
+      }
+      return "Signed in.";
+    }, "home");
+
+  const resend = (link: SentEmail) =>
+    run(async (current) => {
+      await (link.kind === "confirm"
+        ? resendConfirmation(current.csrf_token, link.email)
+        : requestPasswordReset(current.csrf_token, link.email));
+      return `We sent another link to ${link.email}.`;
+    });
+
+  const savePassword = async (change: { password: string; email?: string }) => {
+    let saved = false;
+    await run(async (current) => {
+      let status = "updated";
+      const done = await sensitive(
+        current,
+        async (csrf) => {
+          ({ status } = await setPassword(csrf, change));
+        },
+        "security"
+      );
+      if (!done) {
+        return null;
+      }
+      saved = true;
+      if (status === "confirmation_sent") {
+        return `We sent a link to ${change.email}. Follow it to finish adding your password.`;
+      }
+      return change.email
+        ? "Password added. You can sign in with it from now on."
+        : "Password changed. Your other browsers were signed out.";
+    });
+    return saved;
+  };
+
   const renameWith =
     (change: (csrf: string, name: string) => Promise<unknown>) =>
     async (name: string) => {
@@ -488,9 +772,9 @@ export function AccountMenu() {
       return saved;
     };
 
-  const isFlowView = isPasskeyFlow(view);
   const triggerLabel = user ? "Your account" : "Sign in";
-  const modalViewId = `${user ? "user" : "guest"}-${view}`;
+  const modalViewId = `${user ? "user" : "guest"}-${screen.kind}-${view}`;
+  const hasBackButton = screen.kind === "security" || screen.kind === "plan";
 
   return (
     <Dialog
@@ -499,6 +783,8 @@ export function AccountMenu() {
         setOpen(nextOpen);
         if (nextOpen) {
           go("home");
+        } else {
+          finishPasswordCheck(false);
         }
       }}
     >
@@ -507,6 +793,7 @@ export function AccountMenu() {
           <button
             type="button"
             aria-label={triggerLabel}
+            // oxlint-disable-next-line shadcn/no-restyle -- The trigger is the round avatar, so it draws its own shape and focus ring.
             className="focus-visible:ring-ring focus-visible:ring-offset-background flex size-full cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
           />
         }
@@ -522,7 +809,7 @@ export function AccountMenu() {
         >
           <DialogPrimitive.Popup className="-m-5 flex max-h-[min(36rem,calc(100dvh-var(--app-dock-space)-2rem))] flex-col gap-5 overflow-y-auto p-6 outline-none">
             <div className="flex items-start gap-3">
-              {view !== "home" && !isFlowView && (
+              {hasBackButton && (
                 <Button
                   variant="ghost"
                   size="icon"
@@ -546,21 +833,53 @@ export function AccountMenu() {
               </DialogClose>
             </div>
 
-            {isFlowView && (
-              <PasskeyChooser
-                flow={view}
-                name={signupName}
-                busy={busy}
-                onNameChange={setSignupName}
-                onCancel={() => go(view === "add" ? "security" : "home")}
-                onChoose={(authenticator) => choosePasskey(view, authenticator)}
+            {screen.kind === "check-password" && (
+              <PasswordCheck
+                csrfToken={screen.csrfToken}
+                onDone={finishPasswordCheck}
               />
             )}
 
-            {!isFlowView && user && view === "security" && (
+            {screen.kind === "sent" && (
+              <EmailSent
+                sent={screen.sent}
+                busy={busy}
+                onResend={() => resend(screen.sent)}
+                onDone={() => go("home")}
+              />
+            )}
+
+            {screen.kind === "email" && (
+              <EmailForm
+                flow={screen.flow}
+                email={email}
+                busy={busy}
+                onEmailChange={setEmail}
+                onSubmit={(values) => submitEmail(screen.flow, values)}
+                onForgot={() => go("email-forgot")}
+                onCancel={() =>
+                  go(screen.flow === "email-forgot" ? "email-signin" : "home")
+                }
+              />
+            )}
+
+            {screen.kind === "passkey" && (
+              <PasskeyChooser
+                flow={screen.flow}
+                name={signupName}
+                busy={busy}
+                onNameChange={setSignupName}
+                onCancel={() => go(screen.flow === "add" ? "security" : "home")}
+                onChoose={(authenticator) =>
+                  choosePasskey(screen.flow, authenticator)
+                }
+              />
+            )}
+
+            {screen.kind === "security" && (
               <SecurityPanel
-                user={user}
-                googleEnabled={session.google_enabled}
+                user={screen.user}
+                enabledProviders={enabledProviders(session)}
                 busy={busy}
                 onAddPasskey={() => go("add")}
                 onRenamePasskey={(id, name) =>
@@ -579,22 +898,40 @@ export function AccountMenu() {
                       : null
                   )
                 }
-                onConnectGoogle={() =>
+                onConnect={(provider) =>
                   run(async (current) => {
                     await sensitive(
                       current,
-                      (csrf) => startGoogle(csrf, "link"),
+                      (csrf) => startOAuth(csrf, provider, "link"),
                       "security"
                     );
                     return null;
                   })
                 }
-                onDisconnectGoogle={() =>
+                onDisconnect={(provider) =>
                   run(async (current) =>
-                    (await sensitive(current, unlinkGoogle, "security"))
-                      ? "Google account disconnected."
+                    (await sensitive(
+                      current,
+                      (csrf) => unlinkOAuth(csrf, provider),
+                      "security"
+                    ))
+                      ? `${OAUTH_LABELS[provider]} account disconnected.`
                       : null
                   )
+                }
+                onSavePassword={savePassword}
+                onRemovePassword={() =>
+                  run(async (current) =>
+                    (await sensitive(current, removePassword, "security"))
+                      ? "Password removed."
+                      : null
+                  )
+                }
+                onResendConfirmation={(address) =>
+                  run(async (current) => {
+                    await resendConfirmation(current.csrf_token, address);
+                    return `We sent another link to ${address}.`;
+                  })
                 }
                 onDeleteAccount={() =>
                   run(async (current) => {
@@ -615,14 +952,26 @@ export function AccountMenu() {
               />
             )}
 
-            {!isFlowView && user && view === "home" && (
+            {screen.kind === "plan" && (
+              <PlanPanel
+                awaitingActivation={awaitingPlan}
+                picked={planChoice}
+              />
+            )}
+
+            {screen.kind === "home" && (
               <AccountHome
-                user={user}
+                user={screen.user}
                 busy={busy}
                 passkeysSupported={passkeysSupported}
                 onRename={renameWith(updateProfile)}
                 onAddPasskey={() => go("add")}
                 onOpenSecurity={() => go("security")}
+                onOpenPlan={() => {
+                  setAwaitingPlan(false);
+                  setPlanChoice(null);
+                  go("plan");
+                }}
                 onSignOut={() =>
                   run(async (current) => {
                     await logout(current.csrf_token);
@@ -632,7 +981,7 @@ export function AccountMenu() {
               />
             )}
 
-            {!isFlowView && !user && (
+            {screen.kind === "guest" && (
               <Tabs
                 variant="underline"
                 value={guestTab}
@@ -657,13 +1006,18 @@ export function AccountMenu() {
                     session={session}
                     busy={busy}
                     passkeysSupported={passkeysSupported}
-                    onGoogle={() =>
+                    onProvider={(provider) =>
                       run(async (current) => {
-                        await startGoogle(current.csrf_token, "sign_in");
+                        await startOAuth(
+                          current.csrf_token,
+                          provider,
+                          "sign_in"
+                        );
                         return null;
                       })
                     }
                     onPasskey={() => go("signin")}
+                    onEmail={() => go("email-signin")}
                   />
                 </TabsContent>
                 <TabsContent value="signup" className="flex flex-col gap-3">
@@ -672,13 +1026,18 @@ export function AccountMenu() {
                     session={session}
                     busy={busy}
                     passkeysSupported={passkeysSupported}
-                    onGoogle={() =>
+                    onProvider={(provider) =>
                       run(async (current) => {
-                        await startGoogle(current.csrf_token, "sign_up");
+                        await startOAuth(
+                          current.csrf_token,
+                          provider,
+                          "sign_up"
+                        );
                         return null;
                       })
                     }
                     onPasskey={() => go("signup")}
+                    onEmail={() => go("email-signup")}
                   />
                 </TabsContent>
                 <DialogClose

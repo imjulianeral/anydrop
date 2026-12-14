@@ -23,12 +23,12 @@ The user confirmed these lasting commitments:
 - Serve individuals and teams as equally important audiences.
 - Keep sharing browser-based.
 - Encrypt files and messages by default.
-- Keep nearby sharing and link sharing available without an account.
-- Offer optional accounts for saved devices and teams.
+- Keep nearby sharing available without an account.
+- Sell everything farther by plan (decided 2026-10-10): saved devices and links with Pro; link page customization, groups, the dashboard and the MCP server with Team.
 
 ## Positioning
 
-Encryption by default and account-free sharing are confirmed product commitments. More specific competitive claims remain undecided.
+Encryption by default and account-free nearby sharing are confirmed product commitments. More specific competitive claims remain undecided.
 
 ## Operating Context
 

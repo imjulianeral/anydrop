@@ -113,6 +113,7 @@ function FieldLabel({
   ...props
 }: React.ComponentProps<typeof Label>) {
   return (
+    // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- A wrapper: callers pass the control as children or htmlFor.
     <Label
       data-slot="field-label"
       className={cn(

@@ -42,15 +42,18 @@ function DialogContent({
   children,
   showCloseButton = true,
   surface = "popover",
+  overlayClassName,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean;
   /** `background` matches the page instead of the raised popover color. */
   surface?: "popover" | "background";
+  /** Lets a dialog opened from a raised layer stack its backdrop above it. */
+  overlayClassName?: string;
 }) {
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(

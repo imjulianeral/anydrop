@@ -1,6 +1,14 @@
-import { useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 
 import { useAccountSession } from "#/components/account-session.tsx";
+import {
+  BestTimePanel,
+  CampaignsPanel,
+  VisitorDevicesPanel,
+  LocationsPanel,
+  SourcesPanel,
+  TopLinksPanel,
+} from "#/components/dashboard/audience.tsx";
 import { Figure, Panel, StatCard } from "#/components/dashboard/cards.tsx";
 import {
   ActivityChart,
@@ -22,6 +30,7 @@ import { EmptyState } from "#/components/empty-state.tsx";
 import { Button } from "#/components/motion/button/index.tsx";
 import { Loader } from "#/components/motion/loader.tsx";
 import { Tabs, TabsList, TabsTrigger } from "#/components/motion/tabs.tsx";
+import { PulseDot } from "#/components/pulse-dot.tsx";
 import {
   Download,
   Eye,
@@ -29,18 +38,20 @@ import {
   Link2,
   Monitor,
   Plus,
-  Send,
   Smartphone,
   Tablet,
+  Users,
 } from "#/components/rune-icons.tsx";
 import type { RuneIcon } from "#/components/rune-icons.tsx";
 import type { ShortLink } from "#/lib/api.ts";
+import { audienceTotals } from "#/lib/audience.ts";
 import {
   countsByKind,
   dashboardRanges,
   daysBetween,
   deriveView,
   kindLabels,
+  previousRange,
   selectionRange,
   seriesForRange,
   trend,
@@ -55,6 +66,7 @@ import type {
   KindFilter,
 } from "#/lib/dashboard.ts";
 import { formatBytes } from "#/lib/media.ts";
+import { whenIdle } from "#/lib/preloadable.ts";
 import { cn } from "#/lib/utils.ts";
 
 const rangeLabels: Record<DashboardRange, string> = {
@@ -95,10 +107,8 @@ const scopeDescription = (data: Dashboard | null) => {
   return "Activity from this device. Sign in to see all your devices together.";
 };
 
-/** Where the dashboard hands off to the share page's other panels. */
 export type DashboardTarget = "devices" | "team" | "link";
 
-/** The dashboard, as a view of the share page's morphing modal. */
 export function DashboardPanel({
   onOpenPanel,
   onOpenLink,
@@ -167,7 +177,6 @@ export function DashboardPanel({
           onKindChange={setKind}
           onSelectionChange={(next) => {
             setSelection(next);
-            // A span older than the loaded range needs the full year of rows.
             if (next && selectionRange(next).start < data.start) {
               setRange(365);
             }
@@ -256,24 +265,58 @@ function DashboardSkeleton() {
 
 const kpiSkeletons = [
   { label: "Views", icon: Eye, color: seriesColors.views },
+  { label: "Unique visitors", icon: Users, color: seriesColors.visitors },
   { label: "Downloads", icon: Download, color: seriesColors.downloads },
   { label: "Links created", icon: Link2, color: seriesColors.created },
-  { label: "Download rate", icon: Send, color: undefined },
 ];
 
-function KpiRow({ view }: { view: ReturnType<typeof deriveView> }) {
+function KpiRow({
+  data,
+  kind,
+  view,
+}: {
+  data: Dashboard;
+  kind: KindFilter;
+  view: ReturnType<typeof deriveView>;
+}) {
   const { current, previous } = view;
+  const audience = audienceTotals(data.audience.daily, kind, view.focus);
+  const audienceBefore = previous
+    ? audienceTotals(data.audience.daily, kind, previousRange(data))
+    : null;
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <StatCard
         color={seriesColors.views}
+        hint={
+          audience.bots > 0
+            ? `Includes ${number.format(audience.bots)} bot and preview opens`
+            : undefined
+        }
         icon={Eye}
         label="Views"
         trend={previous ? trend(current.views, previous.views) : null}
         value={current.views}
       />
       <StatCard
+        color={seriesColors.visitors}
+        hint="People, counted once a day"
+        icon={Users}
+        label="Unique visitors"
+        trend={
+          audienceBefore
+            ? trend(audience.visitors, audienceBefore.visitors)
+            : null
+        }
+        value={audience.visitors}
+      />
+      <StatCard
         color={seriesColors.downloads}
+        hint={
+          view.fileRate === null
+            ? undefined
+            : `${view.fileRate}% of file views downloaded`
+        }
         icon={Download}
         label="Downloads"
         trend={previous ? trend(current.downloads, previous.downloads) : null}
@@ -285,13 +328,6 @@ function KpiRow({ view }: { view: ReturnType<typeof deriveView> }) {
         label="Links created"
         trend={previous ? trend(current.created, previous.created) : null}
         value={current.created}
-      />
-      <StatCard
-        hint="Downloads per view on file links"
-        icon={Send}
-        label="Download rate"
-        suffix="%"
-        value={view.fileRate}
       />
     </div>
   );
@@ -326,7 +362,11 @@ function DashboardBody({
   const [sort, setSort] = useState<LinkSort>("recent");
   const selectedRange = selection ? selectionRange(selection) : null;
   const view = deriveView(data, kind, selectedRange);
+  const showBelowFold = useAfterFirstPaint();
   const onSelectedDays = selectedRange ? "on the selected days" : "over time";
+  const audienceNote = selectedRange
+    ? `Covers the whole ${rangeLabels[data.days]} range.`
+    : "";
 
   return (
     <>
@@ -346,7 +386,7 @@ function DashboardBody({
         </Panel>
       ) : null}
 
-      <KpiRow view={view} />
+      <KpiRow data={data} kind={kind} view={view} />
 
       <div className="grid gap-3 lg:grid-cols-3">
         <Panel
@@ -369,75 +409,130 @@ function DashboardBody({
         </Panel>
       </div>
 
-      <YearHeat
-        end={data.end}
-        metric={heatMetric}
-        selectedRange={selectedRange}
-        selection={selection}
-        year={data.year}
-        onMetricChange={setHeatMetric}
-        onSelectionChange={onSelectionChange}
-      />
+      {showBelowFold ? (
+        <>
+          <div className="grid gap-3 lg:grid-cols-3">
+            <SourcesPanel
+              audience={data.audience}
+              kind={kind}
+              note={audienceNote}
+            />
+            <VisitorDevicesPanel
+              audience={data.audience}
+              kind={kind}
+              note={audienceNote}
+            />
+          </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Panel description="When your links get opened" title="Busiest days">
-          <WeekdayChart
-            data={weekdayTotals(view.kindDaily)}
-            loading={loading}
+          <div className="grid gap-3 lg:grid-cols-3">
+            <TopLinksPanel
+              audience={data.audience}
+              kind={kind}
+              links={data.links}
+              note={audienceNote}
+              showTrend={!selectedRange}
+              onOpen={onOpenLink}
+            />
+            <LocationsPanel
+              audience={data.audience}
+              kind={kind}
+              note={audienceNote}
+            />
+          </div>
+
+          <div className="grid gap-3 lg:grid-cols-3">
+            <BestTimePanel
+              audience={data.audience}
+              kind={kind}
+              note={audienceNote}
+            />
+            <CampaignsPanel
+              audience={data.audience}
+              kind={kind}
+              note={audienceNote}
+            />
+          </div>
+
+          <YearHeat
+            end={data.end}
+            metric={heatMetric}
+            selectedRange={selectedRange}
+            selection={selection}
+            year={data.year}
+            onMetricChange={setHeatMetric}
+            onSelectionChange={onSelectionChange}
           />
-        </Panel>
-        <NearbyPanel data={data} loading={loading} view={view} />
-      </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <DevicesPanel
-          data={data}
-          signedIn={signedIn}
-          onManage={() => onOpenPanel("devices")}
-        />
-        <TeamPanel
-          data={data}
-          focus={view.focus}
-          hasTeam={hasTeam}
-          onManage={() => onOpenPanel("team")}
-          onShowTeam={onShowTeam}
-        />
-      </div>
+          <div className="grid gap-3 lg:grid-cols-2">
+            <Panel
+              description="When your links get opened"
+              title="Busiest days"
+            >
+              <WeekdayChart
+                data={weekdayTotals(view.kindDaily)}
+                loading={loading}
+              />
+            </Panel>
+            <NearbyPanel data={data} loading={loading} view={view} />
+          </div>
 
-      <Panel
-        action={
-          <Tabs
-            value={sort}
-            variant="segment"
-            onValueChange={(next) => setSort(next as LinkSort)}
+          <div className="grid gap-3 lg:grid-cols-2">
+            <DevicesPanel
+              data={data}
+              signedIn={signedIn}
+              onManage={() => onOpenPanel("devices")}
+            />
+            <TeamPanel
+              data={data}
+              focus={view.focus}
+              hasTeam={hasTeam}
+              onManage={() => onOpenPanel("team")}
+              onShowTeam={onShowTeam}
+            />
+          </div>
+
+          <Panel
+            action={
+              <Tabs
+                value={sort}
+                variant="segment"
+                onValueChange={(next) => setSort(next as LinkSort)}
+              >
+                <TabsList aria-label="Sort links">
+                  <TabsTrigger value="recent">Recent</TabsTrigger>
+                  <TabsTrigger value="views">Most opened</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            }
+            description={
+              selectedRange
+                ? "Live links created on the selected days."
+                : "Links that haven't expired yet."
+            }
+            title="Live links"
           >
-            <TabsList aria-label="Sort links">
-              <TabsTrigger value="recent">Recent</TabsTrigger>
-              <TabsTrigger value="views">Most opened</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        }
-        description={
-          selectedRange
-            ? "Live links created on the selected days."
-            : "Links that haven't expired yet."
-        }
-        title="Live links"
-      >
-        <LiveLinks
-          emptyDescription="Create a message, link or file drop and it shows up here."
-          emptyTitle={
-            kind === "all"
-              ? "No live links"
-              : `No live ${kindLabels[kind].toLowerCase()} links`
-          }
-          links={view.links}
-          sort={sort}
-          onOpen={onOpenLink}
-        />
-      </Panel>
+            <LiveLinks
+              emptyDescription="Create a message, link or file drop and it shows up here."
+              emptyTitle={
+                kind === "all"
+                  ? "No live links"
+                  : `No live ${kindLabels[kind].toLowerCase()} links`
+              }
+              links={view.links}
+              sort={sort}
+              onOpen={onOpenLink}
+            />
+          </Panel>
+        </>
+      ) : null}
     </>
   );
+}
+
+function useAfterFirstPaint() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => whenIdle(() => startTransition(() => setReady(true))), []);
+  return ready;
 }
 
 function NearbyPanel({
@@ -449,7 +544,6 @@ function NearbyPanel({
   view: ReturnType<typeof deriveView>;
   loading: boolean;
 }) {
-  // Byte totals cover the whole range, so they hide while days are selected.
   const wholeRange = view.focus.start === data.start;
   return (
     <Panel
@@ -583,11 +677,13 @@ function DevicesPanel({
                     device.online ? "text-foreground" : "text-muted-foreground"
                   )}
                 >
-                  <span
-                    aria-hidden="true"
+                  <PulseDot
+                    pulse={device.online}
                     className={cn(
-                      "size-2 rounded-full",
-                      device.online ? "bg-success" : "bg-muted-foreground/40"
+                      "[--sonar-scale:2.5]",
+                      device.online
+                        ? "text-success"
+                        : "text-muted-foreground/40"
                     )}
                   />
                   {device.online ? "Online" : "Offline"}
@@ -620,10 +716,10 @@ function TeamPanel({
 }) {
   if (!hasTeam) {
     return (
-      <Panel description="Enterprise" title="Team">
+      <Panel description="Team plans" title="Team">
         <p className="text-muted-foreground text-sm">
           Teams let everyone reach each other&apos;s saved devices and see
-          shared activity here. They&apos;re part of the enterprise plan.
+          shared activity here. They come with the Team and Multi Team plans.
         </p>
       </Panel>
     );

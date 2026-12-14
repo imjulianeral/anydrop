@@ -1,5 +1,6 @@
 import type { SavedDevice } from "#/lib/account-devices.ts";
 import type { ShortLink } from "#/lib/api.ts";
+import type { Audience } from "#/lib/audience.ts";
 import { authRequest } from "#/lib/auth.ts";
 import { applyShortLinkEventToLink, shiftDateKey } from "#/lib/link-events.ts";
 import type { ShortLinkEvent } from "#/lib/link-events.ts";
@@ -18,7 +19,6 @@ export interface Counts {
   downloads: number;
 }
 
-/** One day's counts for one link kind. Days with no activity are omitted. */
 export interface DailyCounts extends Counts {
   day: string;
   kind: LinkKind;
@@ -44,14 +44,11 @@ export interface TeamSummary {
 export interface Dashboard {
   scope: DashboardScope;
   days: DashboardRange;
-  /** First and last UTC day of the range, `YYYY-MM-DD`. */
   start: string;
   end: string;
   daily: DailyCounts[];
-  /** The last 53 weeks, for the heat calendar. */
   year: YearDay[];
   totals: Counts & { by_kind: Record<LinkKind, Counts> };
-  /** The same totals for the period just before, for trend arrows. */
   previous: Counts & { by_kind: Record<LinkKind, Counts> };
   nearby: {
     sent: number;
@@ -63,6 +60,7 @@ export interface Dashboard {
   devices: { saved: number; online: number; list: SavedDevice[] } | null;
   team: TeamSummary | null;
   links: ShortLink[];
+  audience: Audience;
 }
 
 export const getDashboard = (
@@ -122,7 +120,6 @@ export interface SeriesPoint extends Counts {
   date: Date;
 }
 
-/** Every day of the range, summing kinds, with empty days as zeros. */
 export const seriesForRange = (
   rows: DailyCounts[],
   range: DayRange
@@ -133,8 +130,6 @@ export const seriesForRange = (
   }
   return daysBetween(range).map((day) => ({
     day,
-    // Noon UTC stays on the same calendar day in every viewer's time zone,
-    // since the chart axis formats dates locally.
     date: new Date(`${day}T12:00:00Z`),
     ...(byDay.get(day) ?? emptyCounts()),
   }));
@@ -154,7 +149,6 @@ const DAY_MS = 86_400_000;
 
 const utcDay = (day: string) => Date.parse(`${day}T00:00:00Z`);
 
-/** Monday on or before the day, matching the heat calendar's columns. */
 const mondayOf = (day: string) => {
   const weekday = (new Date(utcDay(day)).getUTCDay() + 6) % 7;
   return shiftDateKey(day, -weekday);
@@ -173,10 +167,6 @@ const heatCount = (row: YearDay, metric: HeatMetric) => {
   return row.views + row.downloads;
 };
 
-/**
- * The heat calendar's `values[week][day]` (Monday first) as fractions of the
- * busiest day, which becomes `maxCount` so every cell reads its exact count.
- */
 export const toHeatValues = (
   year: YearDay[],
   end: string,
@@ -210,7 +200,6 @@ export interface HeatCell {
   d: number;
 }
 
-/** A heat calendar selection as days, so it survives a change in visible weeks. */
 export interface DaySelection {
   start: string;
   end?: string;
@@ -219,7 +208,6 @@ export interface DaySelection {
 export const cellToDay = (cell: HeatCell, end: string, weeks = HEAT_WEEKS) =>
   shiftDateKey(firstHeatDay(end, weeks), cell.w * 7 + cell.d);
 
-/** The cell showing a day, or null when the day is outside the visible weeks. */
 export const dayToCell = (
   day: string,
   end: string,
@@ -234,7 +222,6 @@ export const dayToCell = (
   return { w: Math.floor(index / 7), d: index % 7 };
 };
 
-/** The days a selection covers, earliest first. */
 export const selectionRange = (selection: DaySelection): DayRange => {
   const to = selection.end ?? selection.start;
   return selection.start <= to
@@ -244,9 +231,16 @@ export const selectionRange = (selection: DaySelection): DayRange => {
 
 export interface Trend {
   direction: "up" | "down" | "flat";
-  /** Whole-percent change, or null when there was nothing to compare with. */
   percent: number | null;
 }
+
+export const previousRange = (data: {
+  start: string;
+  days: number;
+}): DayRange => ({
+  start: shiftDateKey(data.start, -data.days),
+  end: shiftDateKey(data.start, -1),
+});
 
 export const trend = (current: number, previous: number): Trend => {
   if (current === previous) {
@@ -262,7 +256,6 @@ export const trend = (current: number, previous: number): Trend => {
   };
 };
 
-/** Downloads per view on file links, as a whole percent. */
 export const downloadRate = (counts: Counts): number | null =>
   counts.views === 0
     ? null
@@ -277,10 +270,6 @@ const bump = <T extends { views: number; downloads: number }>(
   metric: "views" | "downloads"
 ): T => ({ ...counts, [metric]: counts[metric] + 1 });
 
-/**
- * Folds a live view or download into the loaded numbers, so the dashboard
- * ticks up without a refetch. Returns null when the link isn't in scope.
- */
 export const applyLiveEvent = (
   dashboard: Dashboard,
   event: ShortLinkEvent
@@ -327,7 +316,6 @@ export const applyLiveEvent = (
   };
 };
 
-/** Views and downloads by weekday, Monday first. */
 export const weekdayTotals = (rows: DailyCounts[]) => {
   const totals = weekdayNames.map((name) => ({ name, views: 0, downloads: 0 }));
   for (const row of rows) {
@@ -349,7 +337,6 @@ export const countsByKind = (
 const previousFor = (data: Dashboard, kind: KindFilter): Counts =>
   kind === "all" ? data.previous : data.previous.by_kind[kind];
 
-/** Everything the dashboard shows, narrowed to the type filter and selected days. */
 export const deriveView = (
   data: Dashboard,
   kind: KindFilter,
@@ -372,7 +359,6 @@ export const deriveView = (
     daily,
     kindDaily,
     current: sumCounts(kindDaily),
-    // Trends compare whole periods, so they hide while days are selected.
     previous: selectedRange ? null : previousFor(data, kind),
     fileRate:
       kind === "all" || kind === "file"

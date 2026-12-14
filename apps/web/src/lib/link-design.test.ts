@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_LINK_DESIGN,
@@ -6,13 +7,12 @@ import {
   linkShaderProps,
   uploadLinkImage,
 } from "./link-design.ts";
+import { interceptNetwork } from "./network.test-utils.ts";
+
+const network = interceptNetwork();
 
 describe("link page design", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  test.each(LINK_SHADERS)(
+  it.each(LINK_SHADERS)(
     "the %s background carries the accent color",
     (shader) => {
       const props = linkShaderProps(shader, "#ff5500", false);
@@ -21,7 +21,7 @@ describe("link page design", () => {
     }
   );
 
-  test("the default design matches the page Phemera always had", () => {
+  it("the default design matches the page Phemera always had", () => {
     expect(
       linkShaderProps("neuro-noise", DEFAULT_LINK_DESIGN.color, false)
     ).toStrictEqual({
@@ -33,25 +33,23 @@ describe("link page design", () => {
     });
   });
 
-  test("images upload as the raw body with the CSRF token", async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(
-        Response.json({ design: DEFAULT_LINK_DESIGN, limits: {} })
-      );
-    vi.stubGlobal("fetch", fetchMock);
+  it("images upload as the raw body with the CSRF token", async () => {
+    const uploads: Request[] = [];
+    network.use(
+      http.put("/auth/link_design/logo", ({ request }) => {
+        uploads.push(request.clone());
+        return HttpResponse.json({ design: DEFAULT_LINK_DESIGN, limits: {} });
+      })
+    );
     const logo = new File(["png"], "logo.png", { type: "image/png" });
 
     await uploadLinkImage("csrf", "logo", logo);
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/auth/link_design/logo",
-      expect.objectContaining({
-        method: "PUT",
-        credentials: "same-origin",
-        body: logo,
-        headers: { "Content-Type": "image/png", "X-CSRF-Token": "csrf" },
-      })
-    );
+    const [upload] = uploads;
+    expect(uploads).toHaveLength(1);
+    expect(upload?.headers.get("Content-Type")).toBe("image/png");
+    expect(upload?.headers.get("X-CSRF-Token")).toBe("csrf");
+    expect(upload?.credentials).toBe("same-origin");
+    await expect(upload?.text()).resolves.toBe("png");
   });
 });

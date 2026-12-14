@@ -37,7 +37,7 @@ interface SecretContentProps {
     kind: "text" | "file" | "url";
     body?: string;
     download?: { url: string };
-    expires_at: string;
+    expires_at: string | null;
     byte_size?: number | null;
     filename?: string | null;
     content_type?: string | null;
@@ -215,7 +215,10 @@ function BufferedSecretContent({ item, masterKey }: SecretContentProps) {
     setUnlockError("");
     return await attempt(
       async () => {
-        if (Date.parse(item.expires_at) <= Date.now()) {
+        if (
+          item.expires_at !== null &&
+          Date.parse(item.expires_at) <= Date.now()
+        ) {
           throw new Error("This Secret has expired.");
         }
         const result = await unlockSecret(
@@ -235,7 +238,6 @@ function BufferedSecretContent({ item, masterKey }: SecretContentProps) {
         if (!mounted.current) {
           return null;
         }
-        // Download as binary so decrypted HTML and SVG cannot execute in this origin.
         const url =
           result.kind === "file"
             ? URL.createObjectURL(

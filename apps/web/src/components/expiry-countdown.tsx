@@ -5,7 +5,7 @@ import type { RemainingLabelOptions } from "#/lib/expiry.ts";
 import { cn } from "#/lib/utils.ts";
 
 interface ExpiryCountdownProps extends RemainingLabelOptions {
-  expiresAt: string;
+  expiresAt: string | null;
   createdAt: string;
   className?: string;
   expired?: boolean;
@@ -30,6 +30,19 @@ export function ExpiryCountdown({
     };
   }, []);
 
+  if (expiresAt === null && !expired) {
+    return (
+      <span
+        className={cn(
+          "text-muted-foreground inline-flex items-center gap-1.5 text-xs",
+          className
+        )}
+      >
+        {format === "duration" ? "Never expires" : "Permanent link"}
+      </span>
+    );
+  }
+
   const label = expired
     ? "Expired"
     : remainingLabel(expiresAt, now, { includeSeconds, format });
@@ -51,7 +64,7 @@ export function ExpiryCountdown({
       {label === "Expired" ? (
         <span>{label}</span>
       ) : (
-        <time dateTime={expiresAt}>{label}</time>
+        <time dateTime={expiresAt ?? undefined}>{label}</time>
       )}
     </span>
   );

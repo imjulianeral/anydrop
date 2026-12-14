@@ -1,6 +1,5 @@
 import type { DeviceGroup, Peer } from "#/lib/api.ts";
 
-/** Which circles the share page shows: groups, your devices, or everyone else's. */
 export type CircleFilter = "groups" | "mine" | "others";
 
 export const circleFilters: readonly CircleFilter[] = [
@@ -9,13 +8,8 @@ export const circleFilters: readonly CircleFilter[] = [
   "others",
 ];
 
-/** Where an unset filter lands when no selection decides it. */
 const fallbackOrder: readonly CircleFilter[] = ["mine", "others", "groups"];
 
-/**
- * A device belongs to "others" unless it's saved to this account, so realtime
- * newcomers, whose relation isn't known yet, stay reachable.
- */
 const peerFilter = (peer: Pick<Peer, "relation">): CircleFilter =>
   peer.relation === "mine" ? "mine" : "others";
 
@@ -27,10 +21,6 @@ export const peersFor = (filter: CircleFilter, peers: Peer[]) =>
 export const groupsFor = (filter: CircleFilter, groups: DeviceGroup[]) =>
   filter === "groups" ? groups : [];
 
-/**
- * The filter to show before the viewer picks one: the tab holding what's
- * selected, otherwise the first tab with something in it.
- */
 export const defaultCircleFilter = ({
   peers,
   groups,
@@ -58,3 +48,28 @@ export const defaultCircleFilter = ({
 
 export const parseCircleFilter = (value: string) =>
   circleFilters.find((filter) => filter === value);
+
+export function entitledCircles(
+  peers: Peer[],
+  groups: DeviceGroup[],
+  plan: { devices: boolean; groups: boolean }
+): { peers: Peer[]; groups: DeviceGroup[] } {
+  return {
+    groups: plan.groups ? groups : [],
+    peers: plan.devices
+      ? peers
+      : peers.map((peer) =>
+          peer.relation === "mine" ? { ...peer, relation: "nearby" } : peer
+        ),
+  };
+}
+
+export function filterFeature(
+  filter: CircleFilter,
+  plan: { devices: boolean; groups: boolean }
+): "groups" | "devices" | null {
+  if (filter === "groups" && !plan.groups) {
+    return "groups";
+  }
+  return filter === "mine" && !plan.devices ? "devices" : null;
+}

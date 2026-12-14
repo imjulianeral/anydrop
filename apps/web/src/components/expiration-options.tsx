@@ -14,6 +14,7 @@ import {
   FieldLabel,
 } from "#/components/ui/field.tsx";
 import {
+  defaultExpiration,
   expirationCounts,
   expirationDurations,
 } from "#/lib/expiration-options.ts";
@@ -34,6 +35,12 @@ export function ExpirationOptions({
 }) {
   const id = useId();
   const unit = kind === "file" ? "download" : "open";
+  const canBePermanent = kind === "url";
+  const expiresIn =
+    value.expiresIn === null && !canBePermanent
+      ? defaultExpiration.expiresIn
+      : value.expiresIn;
+  const permanent = expiresIn === null && value.maxDownloads === null;
   return (
     <FieldGroup density={compact ? "compact" : "default"}>
       <div className="grid grid-cols-2 gap-3">
@@ -41,10 +48,13 @@ export function ExpirationOptions({
           <FieldLabel id={`${id}-time`}>Expires after</FieldLabel>
           <MorphSelect
             aria-labelledby={`${id}-time`}
-            value={String(value.expiresIn)}
+            value={expiresIn === null ? "never" : String(expiresIn)}
             disabled={disabled}
             onValueChange={(seconds) =>
-              onChange({ ...value, expiresIn: Number(seconds) })
+              onChange({
+                ...value,
+                expiresIn: seconds === "never" ? null : Number(seconds),
+              })
             }
           >
             <MorphSelectTrigger>
@@ -59,6 +69,9 @@ export function ExpirationOptions({
                   {duration.label}
                 </MorphSelectItem>
               ))}
+              {canBePermanent ? (
+                <MorphSelectItem value="never">Never</MorphSelectItem>
+              ) : null}
             </MorphSelectContent>
           </MorphSelect>
         </Field>
@@ -97,17 +110,30 @@ export function ExpirationOptions({
         </Field>
       </div>
       <FieldDescription size={compact ? "sm" : "default"}>
-        {compact ? (
-          "Ends at the first limit; downloads count when started."
-        ) : (
-          <>
-            Expires when either limit is reached.
-            {kind === "file"
-              ? " A download counts when it starts."
-              : " Each time the item is opened counts."}
-          </>
-        )}
+        {limitDescription({ kind, compact, permanent })}
       </FieldDescription>
     </FieldGroup>
   );
+}
+
+function limitDescription({
+  kind,
+  compact,
+  permanent,
+}: {
+  kind: "file" | "text" | "url";
+  compact: boolean;
+  permanent: boolean;
+}) {
+  if (permanent) {
+    return "This link never expires. Delete it any time from your links.";
+  }
+  if (compact) {
+    return "Ends at the first limit; downloads count when started.";
+  }
+  const counting =
+    kind === "file"
+      ? "A download counts when it starts."
+      : "Each time the item is opened counts.";
+  return `Expires when either limit is reached. ${counting}`;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useAppSession } from "#/components/app-session.tsx";
@@ -25,6 +25,12 @@ import {
 } from "#/lib/link-events.ts";
 import { linkPageUrl } from "#/lib/link-keys.ts";
 import { cn } from "#/lib/utils.ts";
+
+const LinkQrCode = lazy(async () => ({
+  default: await import("#/components/link-qr-code.tsx").then(
+    (module) => module.LinkQrCode
+  ),
+}));
 
 type Activity =
   | { status: "loading" }
@@ -109,7 +115,7 @@ export function LinkDetails({
             {label}
           </h2>
           <p className="text-muted-foreground mt-1 text-sm break-all">
-            {linkPageUrl(link.code)}
+            {linkPageUrl(link.code, link.host)}
             {link.password_protected
               ? " Visitors need the password before this link opens."
               : ""}
@@ -122,7 +128,7 @@ export function LinkDetails({
               <span className="block truncate">{label}</span>
             </DialogTitle>
             <DialogDescription className="break-all">
-              {linkPageUrl(link.code)}
+              {linkPageUrl(link.code, link.host)}
               {link.password_protected
                 ? " Visitors need the password before this link opens."
                 : ""}
@@ -168,6 +174,20 @@ export function LinkDetails({
           </div>
         </dl>
       </section>
+
+      {link.kind === "url" ? (
+        <section className="flex flex-col gap-3">
+          <h3 className="font-heading text-sm">QR code</h3>
+          <Suspense
+            fallback={<Loader label="Loading QR code" variant="dots" />}
+          >
+            <LinkQrCode
+              code={link.code}
+              url={linkPageUrl(link.code, link.host)}
+            />
+          </Suspense>
+        </section>
+      ) : null}
 
       {activity.status === "loading" ? (
         <output

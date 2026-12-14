@@ -3,16 +3,15 @@ import { useInView } from "motion/react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
+import { DeviceOrbShader } from "#/components/device-orb-shader.tsx";
 import { Button } from "#/components/motion/button/base.tsx";
 import { Checkbox } from "#/components/motion/checkbox.tsx";
 import { Input } from "#/components/motion/input.tsx";
 import { MorphingModal } from "#/components/motion/morphing-modal.tsx";
-import { ShaderBackground } from "#/components/motion/shader-background.tsx";
 import { Plus, X } from "#/components/rune-icons.tsx";
 import { saveGroup, deleteGroup, leaveGroup } from "#/lib/api.ts";
 import type { DeviceGroup, Peer } from "#/lib/api.ts";
 import { attempt } from "#/lib/attempt.ts";
-import { deviceShader } from "#/lib/device-shader.ts";
 import { island } from "#/lib/island.ts";
 
 type ManageView = "members" | "add" | "rename" | "remove";
@@ -475,7 +474,6 @@ function GroupMembers({
 }: {
   group: DeviceGroup;
   owner: boolean;
-  /** The team group follows team membership, so it can't be edited here. */
   team: boolean;
   selfId: string;
   busy: boolean;
@@ -729,7 +727,6 @@ function viewHeading(
 function DeviceCircle({ peer }: { peer: Peer }) {
   const ref = useRef<HTMLSpanElement>(null);
   const inView = useInView(ref);
-  const shader = deviceShader(peer.id);
 
   return (
     <span
@@ -737,12 +734,7 @@ function DeviceCircle({ peer }: { peer: Peer }) {
       aria-hidden="true"
       className="border-border bg-card block size-16 overflow-hidden rounded-full border"
     >
-      {inView ? (
-        <ShaderBackground
-          variant={shader}
-          {...(shader === "dot-grid" ? {} : { speed: 0.3 })}
-        />
-      ) : null}
+      {inView ? <DeviceOrbShader id={peer.id} /> : null}
     </span>
   );
 }

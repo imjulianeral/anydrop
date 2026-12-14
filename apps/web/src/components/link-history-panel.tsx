@@ -27,6 +27,7 @@ import {
 import { deleteShortLink, listShortLinks } from "#/lib/api.ts";
 import type { ShortLink } from "#/lib/api.ts";
 import { attempt } from "#/lib/attempt.ts";
+import { bestEffort } from "#/lib/best-effort.ts";
 import { limitReached } from "#/lib/expiry.ts";
 import { island } from "#/lib/island.ts";
 import {
@@ -130,11 +131,7 @@ export function LinkHistoryPanel({
           current.filter((item) => item.code !== link.code)
         );
         onDeleted(link.code);
-        try {
-          forgetLinkKey(link.code);
-        } catch {
-          // The link is revoked even if this browser cannot write local storage.
-        }
+        bestEffort(() => forgetLinkKey(link.code));
         island.success("Link deleted");
       },
       {
@@ -150,7 +147,7 @@ export function LinkHistoryPanel({
 
   const copy = async (link: ShortLink) => {
     try {
-      await navigator.clipboard.writeText(linkPageUrl(link.code));
+      await navigator.clipboard.writeText(linkPageUrl(link.code, link.host));
       setCopiedCode(link.code);
       clearTimeout(copyResetTimer.current);
       copyResetTimer.current = window.setTimeout(() => {
@@ -234,7 +231,7 @@ export function LinkHistoryPanel({
               {label}
             </p>
             <p className="text-muted-foreground text-2xs mt-0.5 truncate font-mono">
-              {linkPageUrl(link.code)}
+              {linkPageUrl(link.code, link.host)}
             </p>
             <div className="text-muted-foreground mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
               <LinkUsage
@@ -282,7 +279,9 @@ export function LinkHistoryPanel({
             </p>
           </div>
           <span className="bg-muted text-muted-foreground text-3xs rounded-full px-2.5 py-1 font-mono">
-            {loading ? "…" : `${links.length} links`}
+            {loading
+              ? "…"
+              : `${links.length} ${links.length === 1 ? "link" : "links"}`}
           </span>
         </header>
 

@@ -17,13 +17,12 @@ const sorters: Record<LinkSort, (a: ShortLink, b: ShortLink) => number> = {
     b.view_count + b.download_count - (a.view_count + a.download_count),
 };
 
-const copyLink = async (code: string) => {
-  const url = linkPageUrl(code);
+const copyLink = async (link: ShortLink) => {
+  const url = linkPageUrl(link.code, link.host);
   await navigator.clipboard.writeText(url);
   island.success("Link copied", url);
 };
 
-/** Live links in the dashboard's scope, already filtered by the dashboard. */
 export function LiveLinks({
   links,
   sort,
@@ -67,7 +66,7 @@ function LinkListItem({
   onOpen,
 }: {
   item: ShortLink;
-  onCopy: (code: string) => Promise<void>;
+  onCopy: (link: ShortLink) => Promise<void>;
   onOpen: (link: ShortLink) => void;
 }) {
   const label = linkLabel(item);
@@ -89,7 +88,7 @@ function LinkListItem({
             <p className="truncate text-sm">{label}</p>
           </div>
           <p className="text-muted-foreground truncate font-mono text-xs">
-            {linkPageUrl(item.code)}
+            {linkPageUrl(item.code, item.host)}
           </p>
           <p className="text-muted-foreground flex flex-wrap items-center gap-3 text-xs tabular-nums">
             <span className="flex items-center gap-1">
@@ -121,7 +120,7 @@ function LinkListItem({
           type="button"
           variant="ghost"
           onClick={() => {
-            void onCopy(item.code);
+            void onCopy(item);
           }}
         >
           <Copy aria-hidden="true" />

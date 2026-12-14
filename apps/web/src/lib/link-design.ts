@@ -14,11 +14,9 @@ export type LinkShader = (typeof LINK_SHADERS)[number];
 export type LinkBackground = LinkShader | "image";
 export type LinkImageSlot = "logo" | "background_image";
 
-/** How a team's short link pages look. One per team. */
 export interface LinkDesign {
   title: string | null;
   background: LinkBackground;
-  /** Accent color as `#rrggbb`. */
   color: string;
   logo_url: string | null;
   background_image_url: string | null;
@@ -30,10 +28,6 @@ export interface LinkDesignLimits {
   max_background_image_bytes: number;
 }
 
-/**
- * The design belongs to the team: its owner edits it, members only see it,
- * and accounts without a team keep the default look.
- */
 export type LinkDesignAccess = "owner" | "member" | "none";
 
 export interface LinkDesignResponse {
@@ -61,7 +55,6 @@ export const LINK_SHADER_LABELS: Record<LinkShader, string> = {
   "dot-orbit": "Orbit",
 };
 
-/** The formats the server accepts; it checks the bytes, not this list. */
 export const LINK_IMAGE_TYPES = [
   "image/png",
   "image/jpeg",
@@ -99,10 +92,6 @@ export const removeLinkImage = (csrfToken: string, slot: LinkImageSlot) =>
     "DELETE"
   );
 
-/**
- * Shader props for a design: the page's own light or dark base with the
- * accent color worked into each pattern.
- */
 export function linkShaderProps(
   shader: LinkShader,
   color: string,

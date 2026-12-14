@@ -1,6 +1,12 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import {
+  animate,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useTransform,
+} from "motion/react";
 import type { HTMLMotionProps } from "motion/react";
 import {
   cloneElement,
@@ -8,7 +14,9 @@ import {
   useCallback,
   useContext,
   useId,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import type {
@@ -21,7 +29,8 @@ import type {
 import { MessageSideContext } from "#/components/agents/message-context.tsx";
 import { ChevronDown } from "#/components/rune-icons.tsx";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "#/lib/ease.ts";
-import { useComposedRef } from "#/lib/refs.ts";
+import { useMessages } from "#/lib/i18n.tsx";
+import { mergeRefs } from "#/lib/merge-refs.ts";
 import { cn } from "#/lib/utils.ts";
 
 export type MessageBubbleVariant =
@@ -33,31 +42,38 @@ export type MessageBubbleVariant =
   | "danger";
 export type MessageBubbleAlign = "start" | "end";
 
+/** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
+export const messageBubbleMessages = {
+  showMore: "Show more",
+  showLess: "Show less",
+};
+
+export type MessageBubbleMessages = typeof messageBubbleMessages;
+
 interface MessageBubbleContextValue {
   align?: MessageBubbleAlign;
   animateIn: boolean;
   variant: MessageBubbleVariant;
+  labels?: Partial<MessageBubbleMessages>;
 }
 
 const MessageBubbleContext = createContext<MessageBubbleContextValue>({
   animateIn: true,
   variant: "soft",
 });
-const ignoreLayoutChange = () => {
-  // Content outside a bubble has no layout to update.
-};
-const MessageBubbleLayoutContext =
-  createContext<() => void>(ignoreLayoutChange);
 
 export interface MessageBubbleProps extends Omit<
   HTMLMotionProps<"div">,
   "children"
 > {
+  /** Fill and border style of the bubble. Default: "soft" */
   variant?: MessageBubbleVariant;
   /** Defaults to the surrounding Message alignment when omitted. */
   align?: MessageBubbleAlign;
   /** Plays the bubble entrance once when this component mounts. */
   animateIn?: boolean;
+  /** Override any built-in string. */
+  labels?: Partial<MessageBubbleMessages>;
   children?: ReactNode;
 }
 
@@ -67,17 +83,26 @@ export interface MessageBubbleContentProps extends ComponentPropsWithRef<"div"> 
 }
 
 export interface MessageBubbleGroupProps extends ComponentPropsWithRef<"div"> {
+  /** Gap between bubbles. Default: "compact" */
   spacing?: "compact" | "default";
 }
 
 export interface MessageBubbleCollapsibleProps extends ComponentPropsWithRef<"div"> {
+  /** Whether the full text shows, for controlled use. */
   open?: boolean;
+  /** Whether the full text shows at first when uncontrolled. Default: false */
   defaultOpen?: boolean;
+  /** Called with the new state when the text expands or collapses. */
   onOpenChange?: (open: boolean) => void;
+  /** Lines shown while collapsed. Default: 4 */
   collapsedLines?: 2 | 3 | 4 | 5 | 6;
+  /** Text of the expand button. Default: "Show more" */
   moreLabel?: ReactNode;
+  /** Text of the collapse button. Default: "Show less" */
   lessLabel?: ReactNode;
+  /** Classes merged onto the clamped text wrapper. */
   contentClassName?: string;
+  /** Classes merged onto the show more button. */
   triggerClassName?: string;
   children?: ReactNode;
 }
@@ -87,6 +112,13 @@ const BUBBLE_CONTENT_REVEAL = {
   ease: EASE_OUT,
   delay: 0.04,
 } as const;
+
+// Expanded text wipes in top to bottom, quick enough to read straight on.
+const REVEAL = { duration: 0.32, ease: EASE_OUT } as const;
+// Clamped text stays solid to here (%), then fades out by the bottom.
+const CLAMP_SOLID = 68;
+// How soft the moving edge of the wipe is, in % of the text's height.
+const WIPE_EDGE = 12;
 
 // Sent bubbles should pop into place quickly with one restrained overshoot.
 const BUBBLE_POP = {
@@ -100,10 +132,11 @@ export function MessageBubble({
   variant = "soft",
   align,
   animateIn = false,
+  labels,
   className,
   children,
   initial,
-  animate,
+  animate: animateTo,
   exit,
   transition,
   layout,
@@ -113,8 +146,8 @@ export function MessageBubble({
   const messageSide = useContext(MessageSideContext);
   const resolvedAlign = align ?? messageSide ?? "start";
   const bubbleContext = useMemo(
-    () => ({ align: resolvedAlign, animateIn, variant }),
-    [resolvedAlign, animateIn, variant]
+    () => ({ align: resolvedAlign, animateIn, variant, labels }),
+    [resolvedAlign, animateIn, variant, labels]
   );
 
   return (
@@ -125,7 +158,7 @@ export function MessageBubble({
         data-variant={variant}
         layout={layout}
         initial={initial ?? false}
-        animate={animate}
+        animate={animateTo}
         exit={
           exit ?? (reduce ? { opacity: 0 } : { opacity: 0, y: -3, scale: 0.99 })
         }
@@ -145,12 +178,16 @@ export function MessageBubble({
 
 function bubbleContentClass(
   variant: MessageBubbleVariant,
+  align: MessageBubbleAlign,
   interactive: boolean
 ) {
   return cn(
     "text-foreground relative z-0 max-w-[82%] min-w-9 rounded-2xl px-3.5 py-2.5 text-sm leading-6",
+    // The corner by the speaker is tighter, so a bubble points at who said it.
+    align === "end" ? "rounded-ee-md" : "rounded-es-md",
     "[&_code]:bg-background/60 [&_pre]:bg-background/60 [&_a]:font-medium [&_a]:underline [&_a]:underline-offset-4 [&_code]:rounded [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.9em] [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:p-3 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5",
-    variant === "solid" && "text-background",
+    variant === "solid" &&
+      "text-primary-foreground [&_code]:bg-primary-foreground/15 [&_pre]:bg-primary-foreground/15",
     variant === "ghost" && "w-full max-w-none rounded-none px-0 py-0",
     variant === "danger" && "text-destructive",
     interactive &&
@@ -165,9 +202,9 @@ function bubbleSurfaceClass(
   return cn(
     "pointer-events-none absolute inset-0 -z-10 rounded-[inherit]",
     align === "end" ? "origin-bottom-right" : "origin-bottom-left",
-    variant === "solid" && "bg-foreground",
+    variant === "solid" && "bg-primary",
     variant === "soft" && "bg-muted",
-    variant === "tint" && "bg-primary/10",
+    variant === "tint" && "bg-muted",
     variant === "outline" && "border-border/70 bg-background border",
     variant === "danger" && "bg-destructive/10"
   );
@@ -186,27 +223,19 @@ export function MessageBubbleContent({
     animateIn,
     variant,
   } = useContext(MessageBubbleContext);
-  const [layoutVersion, setLayoutVersion] = useState(0);
-  const notifyLayout = useCallback(
-    () => setLayoutVersion((version) => version + 1),
-    []
-  );
-  const renderRef = (
-    render as ReactElement<{ ref?: Ref<HTMLElement> }> | undefined
-  )?.props.ref;
-  const attachNode = useComposedRef(
-    renderRef,
-    ref as Ref<HTMLElement> | undefined
-  );
   const interactive = render?.type === "button" || render?.type === "a";
-  const classes = cn(bubbleContentClass(variant, interactive), className);
+  const classes = cn(
+    bubbleContentClass(variant, align, interactive),
+    className
+  );
   const composedChildren = (
     <>
+      {/* The surface pops in once, then always matches its text: a surface
+          that springs after its content leaves streamed lines and expanded
+          text hanging outside the bubble. */}
       {variant === "ghost" ? null : (
         <motion.span
           aria-hidden="true"
-          layout={reduce ? false : "size"}
-          layoutDependency={layoutVersion}
           initial={
             animateIn && !reduce
               ? {
@@ -222,24 +251,21 @@ export function MessageBubbleContent({
               : {
                   opacity: { duration: 0.12, ease: EASE_OUT },
                   scale: BUBBLE_POP,
-                  layout: SPRING_LAYOUT,
                 }
           }
           className={bubbleSurfaceClass(variant, align)}
         />
       )}
-      <MessageBubbleLayoutContext.Provider value={notifyLayout}>
-        <motion.div
-          initial={animateIn ? { opacity: 0 } : false}
-          animate={{ opacity: 1 }}
-          transition={
-            reduce ? { duration: 0.12, ease: EASE_OUT } : BUBBLE_CONTENT_REVEAL
-          }
-          className="relative"
-        >
-          {children}
-        </motion.div>
-      </MessageBubbleLayoutContext.Provider>
+      <motion.div
+        initial={animateIn ? { opacity: 0 } : false}
+        animate={{ opacity: 1 }}
+        transition={
+          reduce ? { duration: 0.12, ease: EASE_OUT } : BUBBLE_CONTENT_REVEAL
+        }
+        className="relative"
+      >
+        {children}
+      </motion.div>
     </>
   );
 
@@ -248,10 +274,11 @@ export function MessageBubbleContent({
       Record<string, unknown> & { className?: string; ref?: Ref<HTMLElement> }
     >;
 
-    // oxlint-disable-next-line react/no-clone-element -- `render` swaps the bubble's element, like Base UI's render prop.
+    // oxlint-disable-next-line react/no-clone-element -- `render` makes the caller's element the bubble; the merged ref is only attached here.
     return cloneElement(child, {
       ...props,
-      ref: attachNode,
+      // oxlint-disable-next-line react/refs -- The refs are merged into a callback that runs after render.
+      ref: mergeRefs(child.props.ref, ref as Ref<HTMLElement> | undefined),
       className: cn(classes, child.props.className),
       children: composedChildren,
       "data-slot": "message-bubble-content",
@@ -281,6 +308,10 @@ export function MessageBubbleGroup({
       className={cn(
         "flex w-full flex-col",
         spacing === "compact" ? "gap-1.5" : "gap-3",
+        // A bubble that follows one from the same speaker tightens its top
+        // corner on that side too, so the run reads as one turn.
+        "[&>[data-align=end]+[data-align=end]_[data-slot=message-bubble-content]]:rounded-se-md",
+        "[&>[data-align=start]+[data-align=start]_[data-slot=message-bubble-content]]:rounded-ss-md",
         className
       )}
       {...props}
@@ -301,8 +332,8 @@ export function MessageBubbleCollapsible({
   defaultOpen = false,
   onOpenChange,
   collapsedLines = 4,
-  moreLabel = "Show more",
-  lessLabel = "Show less",
+  moreLabel,
+  lessLabel,
   contentClassName,
   triggerClassName,
   className,
@@ -311,20 +342,65 @@ export function MessageBubbleCollapsible({
 }: MessageBubbleCollapsibleProps) {
   const reduce = useReducedMotion() ?? false;
   const contentId = useId();
-  const notifyLayout = useContext(MessageBubbleLayoutContext);
+  const t = useMessages(
+    "messageBubble",
+    messageBubbleMessages,
+    useContext(MessageBubbleContext).labels
+  );
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const currentOpen = open ?? internalOpen;
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Where the clamped text ended, as a share of the full text: the reveal
+  // starts there, so the lines already on screen never blink.
+  const clampedHeight = useRef(0);
+  // The fade mask, from solid (`solid`%) to clear (`clear`%). Clamped, it
+  // softens the last lines; open, it wipes down until the text is all solid.
+  const solid = useMotionValue(currentOpen ? 100 : CLAMP_SOLID);
+  const clear = useMotionValue(currentOpen ? 100 + WIPE_EDGE : 100);
+  const mask = useTransform(
+    [solid, clear],
+    ([solidStop, clearStop]: number[]) =>
+      `linear-gradient(to bottom, #000 ${solidStop}%, transparent ${clearStop}%)`
+  );
 
   const setOpen = useCallback(
     (next: boolean) => {
-      notifyLayout();
+      if (next) {
+        clampedHeight.current = contentRef.current?.offsetHeight ?? 0;
+      }
       if (open === undefined) {
         setInternalOpen(next);
       }
       onOpenChange?.(next);
     },
-    [notifyLayout, onOpenChange, open]
+    [onOpenChange, open]
   );
+
+  // Opening shows the whole text at once (no height animation) and wipes the
+  // new lines in from the top; closing clamps straight back.
+  useLayoutEffect(() => {
+    if (!currentOpen) {
+      solid.set(CLAMP_SOLID);
+      clear.set(100);
+      return;
+    }
+    const full = contentRef.current?.offsetHeight ?? 0;
+    const start =
+      reduce || !full || !clampedHeight.current
+        ? 100
+        : Math.min(100, (clampedHeight.current / full) * 100 - WIPE_EDGE);
+    solid.set(start);
+    clear.set(start + WIPE_EDGE);
+    if (start >= 100) {
+      return;
+    }
+    const toSolid = animate(solid, 100, REVEAL);
+    const toClear = animate(clear, 100 + WIPE_EDGE, REVEAL);
+    return () => {
+      toSolid.stop();
+      toClear.stop();
+    };
+  }, [currentOpen, reduce, solid, clear]);
 
   return (
     <div
@@ -333,18 +409,18 @@ export function MessageBubbleCollapsible({
       className={cn("w-full", className)}
       {...props}
     >
-      <div
+      <motion.div
+        ref={contentRef}
         id={contentId}
+        // oxlint-disable-next-line shadcn/no-inline-styles -- The mask is a motion value that animates the reveal.
+        style={{ maskImage: mask, WebkitMaskImage: mask }}
         className={cn(
-          "transition-[mask-image] duration-200",
           !currentOpen && LINE_CLAMP_CLASS[collapsedLines],
-          !currentOpen &&
-            "[mask-image:linear-gradient(to_bottom,#000_68%,transparent_100%)]",
           contentClassName
         )}
       >
         {children}
-      </div>
+      </motion.div>
       <button
         type="button"
         aria-expanded={currentOpen}
@@ -355,7 +431,11 @@ export function MessageBubbleCollapsible({
           triggerClassName
         )}
       >
-        <span>{currentOpen ? lessLabel : moreLabel}</span>
+        <span>
+          {currentOpen
+            ? (lessLabel ?? t("showLess"))
+            : (moreLabel ?? t("showMore"))}
+        </span>
         <motion.span
           aria-hidden="true"
           animate={{ rotate: currentOpen ? 180 : 0 }}

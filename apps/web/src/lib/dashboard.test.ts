@@ -21,7 +21,7 @@ const row = (
   views: number,
   downloads = 0,
   created = 0
-): DailyCounts => ({ day, kind, views, downloads, created });
+) => ({ day, kind, views, downloads, created }) satisfies DailyCounts;
 
 describe("dashboard series", () => {
   it("fills every day of the range and sums kinds", () => {
@@ -55,8 +55,8 @@ describe("dashboard series", () => {
   });
 
   it("totals by weekday, Monday first, and by kind", () => {
-    // 2026-09-27 is a Sunday.
-    const rows = [row("2026-09-27", "url", 2, 1), row("2026-09-21", "file", 1)];
+    const sunday = "2026-09-27";
+    const rows = [row(sunday, "url", 2, 1), row("2026-09-21", "file", 1)];
 
     expect(weekdayTotals(rows)[6]).toStrictEqual({
       name: "Sun",
@@ -80,7 +80,6 @@ describe("dashboard series", () => {
 });
 
 describe("heat calendar", () => {
-  // 2026-09-27 is a Sunday, so the last column ends on it.
   const end = "2026-09-27";
 
   it("places days Monday-first and scales by the busiest day", () => {
@@ -162,6 +161,7 @@ describe("live events", () => {
     },
     devices: null,
     team: null,
+    audience: { daily: [], breakdown: [], links: [] },
     links: [
       {
         code: "ABC1234",

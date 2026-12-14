@@ -29,3 +29,26 @@ describe("expired countdown", () => {
     expect(markup).toContain('<circle class="stroke-destructive"');
   });
 });
+
+describe("permanent countdown", () => {
+  it("labels a link without an expiry as permanent, with no ring", () => {
+    const markup = renderToStaticMarkup(
+      <ExpiryCountdown createdAt="2099-09-20T12:00:00Z" expiresAt={null} />
+    );
+    expect(markup).toContain("Permanent link");
+    expect(markup).not.toContain("<circle");
+  });
+
+  it("still shows Expired when a permanent link reaches its open limit", () => {
+    const markup = renderToStaticMarkup(
+      <ExpiryCountdown
+        createdAt="2099-09-20T12:00:00Z"
+        expiresAt={null}
+        expired
+        format="duration"
+      />
+    );
+    expect(markup).toContain("Expired");
+    expect(markup).not.toContain("Never expires");
+  });
+});

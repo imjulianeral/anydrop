@@ -7,8 +7,6 @@ import { applyLiveEvent, getDashboard } from "#/lib/dashboard.ts";
 import type { Dashboard, DashboardRange } from "#/lib/dashboard.ts";
 import { readShortLinkEvent } from "#/lib/link-events.ts";
 
-// Live events only reach the device that owns a link, so account and team
-// views refresh now and then to pick up the other devices.
 const REFRESH_MS = 60_000;
 
 export function useDashboard(days: DashboardRange, scope: "me" | "team") {
@@ -18,8 +16,6 @@ export function useDashboard(days: DashboardRange, scope: "me" | "team") {
   const key = `${days}:${scope}:${userId ?? "guest"}`;
   const [data, setData] = useState<Dashboard | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // Which request the state above answers, so a range or account switch
-  // shows as loading until its own numbers arrive.
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const version = useRef(0);
 

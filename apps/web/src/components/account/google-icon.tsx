@@ -1,6 +1,5 @@
 import { cn } from "#/lib/utils.ts";
 
-/** Google's four-colour "G" mark. Decorative; pair it with visible text. */
 export function GoogleIcon({ className }: { className?: string }) {
   return (
     <svg

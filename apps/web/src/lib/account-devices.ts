@@ -1,10 +1,6 @@
 import type { DeviceClaim, Peer } from "#/lib/api.ts";
 import { authRequest } from "#/lib/auth.ts";
 
-/**
- * How the signed-in account relates to this browser's device: saved to it,
- * not saved to anyone yet, or saved to someone else (a friend's device).
- */
 export type CurrentDeviceStatus = "mine" | "unsaved" | "other_account";
 
 export interface SavedDevice extends Peer {
@@ -15,12 +11,10 @@ export interface SavedDevice extends Peer {
 
 export interface AccountDevices {
   devices: SavedDevice[];
-  /** Requests this account sent that the target device hasn't answered. */
   claims: DeviceClaim[];
   current: { id: string; status: CurrentDeviceStatus } | null;
 }
 
-// Account routes prove the person with the cookie and the device with this header.
 const device = (token: string) => ({ "X-Device-Token": token });
 
 export const listAccountDevices = (deviceToken: string) =>
@@ -43,6 +37,13 @@ export const saveCurrentDevice = (
     { name },
     "POST",
     device(deviceToken)
+  );
+
+export const createAssistant = (csrfToken: string, name: string) =>
+  authRequest<{ device: SavedDevice; token: string }>(
+    "devices/assistants",
+    csrfToken,
+    { name }
   );
 
 export const requestDeviceClaim = (
@@ -87,17 +88,14 @@ export const removeSavedDevice = (csrfToken: string, id: string) =>
     "DELETE"
   );
 
-/** Requests still waiting for an answer. */
 export const pendingClaims = (claims: DeviceClaim[], now = Date.now()) =>
   claims.filter(
     (claim) => claim.status === "pending" && Date.parse(claim.expires_at) > now
   );
 
-/** Applies a realtime update, dropping requests that are no longer pending. */
 export const mergeClaim = (claims: DeviceClaim[], claim: DeviceClaim) =>
   pendingClaims([...claims.filter((item) => item.id !== claim.id), claim]);
 
-/** A nearby device nobody has saved yet: one this account can ask to save. */
 export const isClaimable = (peer: Peer) =>
   peer.relation === "nearby" && !peer.saved;
 

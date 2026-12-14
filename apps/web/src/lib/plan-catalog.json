@@ -1,0 +1,66 @@
+{
+  "free": {
+    "daily_bytes": 10000000000,
+    "max_expiry_seconds": 86400,
+    "max_file_bytes": 2000000000,
+    "storage_bytes": null,
+    "custom_domains": 0,
+    "seats": 1
+  },
+  "features": {
+    "link": "pro",
+    "groups": "team",
+    "customization": "team",
+    "dashboard": "team",
+    "devices": "pro",
+    "mcp": "team"
+  },
+  "extra_domain": {
+    "month": 100,
+    "year": 1000
+  },
+  "plans": [
+    {
+      "id": "pro",
+      "prices": {
+        "month": 400,
+        "year": 4000
+      },
+      "limits": {
+        "max_expiry_seconds": 604800,
+        "max_file_bytes": 10000000000,
+        "storage_bytes": 100000000000,
+        "custom_domains": 0,
+        "seats": 1
+      }
+    },
+    {
+      "id": "team",
+      "prices": {
+        "month": 2500,
+        "year": 25000
+      },
+      "limits": {
+        "max_expiry_seconds": 604800,
+        "max_file_bytes": 100000000000,
+        "storage_bytes": 1000000000000,
+        "custom_domains": 1,
+        "seats": 10
+      }
+    },
+    {
+      "id": "multi_team",
+      "prices": {
+        "month": 5000,
+        "year": 50000
+      },
+      "limits": {
+        "max_expiry_seconds": 604800,
+        "max_file_bytes": 500000000000,
+        "storage_bytes": 2500000000000,
+        "custom_domains": 10,
+        "seats": 25
+      }
+    }
+  ]
+}

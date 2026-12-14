@@ -113,7 +113,6 @@ export const withPreparedFile = async <T>(
         throw error;
       } finally {
         masterKey.fill(0);
-        // Deleting the staging file can hang if the browser still holds it.
         void removeStaging(root).catch(() => null);
       }
     }
@@ -193,7 +192,6 @@ export const runStreamTask = (
         error.name = result.name;
         reject(stopReason ?? error);
       } else {
-        // A completed disk commit wins a cancellation that arrives afterward.
         resolve(result);
       }
     });

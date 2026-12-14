@@ -7,6 +7,7 @@ import type { ComponentPropsWithRef, ReactNode } from "react";
 
 import { MessageSideContext } from "#/components/agents/message-context.tsx";
 import { EASE_OUT } from "#/lib/ease.ts";
+import { useMessages } from "#/lib/i18n.tsx";
 import { cn } from "#/lib/utils.ts";
 
 export {
@@ -15,10 +16,18 @@ export {
   MessageBubbleContent,
   MessageBubbleGroup,
 } from "#/components/agents/message-bubble.tsx";
-export { MessageScroller } from "#/components/agents/message-scroller.tsx";
 export type { MessageScrollerProps } from "#/components/agents/message-scroller.tsx";
+export { MessageScroller } from "#/components/agents/message-scroller.tsx";
 
 export type MessageFrom = "user" | "assistant";
+
+export const messageMessages = {
+  user: "user message",
+  assistant: "assistant message",
+  typing: "Responding",
+};
+
+export type MessageMessages = typeof messageMessages;
 
 interface MessageContextValue {
   from: MessageFrom;
@@ -32,13 +41,17 @@ export interface MessageProps extends Omit<
   ComponentPropsWithRef<typeof motion.article>,
   "children"
 > {
+  /** Who sent it; "user" rows align to the end, "assistant" rows to the start. */
   from: MessageFrom;
   /** Plays a trailing-edge pop-up once when this message row mounts. */
   animateIn?: boolean;
   children: ReactNode;
+  /** Override any built-in string. */
+  labels?: Partial<MessageMessages>;
 }
 
 export interface MessageGroupProps extends ComponentPropsWithRef<"div"> {
+  /** Gap between messages: 6 px for "compact", 16 px for "default". Default: "compact" */
   spacing?: "compact" | "default";
 }
 
@@ -54,6 +67,7 @@ export type MessageFooterProps = ComponentPropsWithRef<"div">;
 export type MessageMarkerProps = ComponentPropsWithRef<"div">;
 
 export interface MessageTypingProps extends ComponentPropsWithRef<"span"> {
+  /** Screen reader text for the typing dots. Default: "Responding" */
   label?: string;
 }
 
@@ -75,10 +89,12 @@ export function Message({
   transition,
   exit,
   style,
+  labels,
   ...props
 }: MessageProps) {
   const reduce = useReducedMotion() ?? false;
   const messageContext = useMemo(() => ({ from }), [from]);
+  const t = useMessages("message", messageMessages, labels);
 
   return (
     <MessageSideContext.Provider value={from === "user" ? "end" : "start"}>
@@ -86,7 +102,7 @@ export function Message({
         <motion.article
           data-slot="message"
           data-from={from}
-          aria-label={props["aria-label"] ?? `${from} message`}
+          aria-label={props["aria-label"] ?? t(from)}
           initial={
             initial ??
             (animateIn && !reduce
@@ -144,6 +160,10 @@ export function MessageGroup({
       className={cn(
         "flex w-full flex-col",
         spacing === "compact" ? "gap-1.5" : "gap-4",
+        // A message that follows one from the same speaker tightens its
+        // bubble's top corner on that side, so the run reads as one turn.
+        "[&>[data-from=user]+[data-from=user]_[data-slot=message-bubble-content]]:rounded-se-md",
+        "[&>[data-from=assistant]+[data-from=assistant]_[data-slot=message-bubble-content]]:rounded-ss-md",
         className
       )}
       {...props}
@@ -196,7 +216,9 @@ export function MessageHeader({ className, ...props }: MessageHeaderProps) {
     <div
       data-slot="message-header"
       className={cn(
-        "text-muted-foreground flex items-center gap-1.5 px-1 text-[11px] leading-none",
+        // No inset: the label lines up with the edge of the bubble or text
+        // below it, whichever variant is used.
+        "text-muted-foreground flex items-center gap-1.5 text-[11px] leading-none",
         from === "user" ? "justify-end" : "justify-start",
         className
       )}
@@ -212,7 +234,7 @@ export function MessageFooter({ className, ...props }: MessageFooterProps) {
     <div
       data-slot="message-footer"
       className={cn(
-        "text-muted-foreground flex min-h-5 items-center gap-1 px-1 text-[11px]",
+        "text-muted-foreground flex min-h-5 items-center gap-1 text-[11px]",
         from === "user" ? "justify-end" : "justify-start",
         className
       )}
@@ -235,11 +257,12 @@ export function MessageMarker({ className, ...props }: MessageMarkerProps) {
 }
 
 export function MessageTyping({
-  label = "Responding",
+  label,
   className,
   ...props
 }: MessageTypingProps) {
   const reduce = useReducedMotion() ?? false;
+  const t = useMessages("message", messageMessages);
 
   return (
     <span
@@ -247,7 +270,7 @@ export function MessageTyping({
       className={cn("inline-flex h-5 items-center gap-1", className)}
       {...props}
     >
-      <span className="sr-only">{label}</span>
+      <span className="sr-only">{label ?? t("typing")}</span>
       {[0, 1, 2].map((index) => (
         <motion.span
           key={index}

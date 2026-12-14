@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 
 import { useAccountDevices } from "#/components/account-devices.tsx";
 import { useAccountSession } from "#/components/account-session.tsx";
-import { LinkBrandPanel } from "#/components/link-brand-panel.tsx";
+import { CustomDomainSettings } from "#/components/custom-domain-settings.tsx";
+import { LinkPagePreview } from "#/components/link-page-preview.tsx";
 import { AttachmentUpload } from "#/components/motion/attachment-upload.tsx";
 import type { AttachmentUploadItem } from "#/components/motion/attachment-upload.tsx";
 import { Button } from "#/components/motion/button/base.tsx";
@@ -17,7 +18,12 @@ import {
   TabsTrigger,
 } from "#/components/motion/tabs.tsx";
 import { ArrowLeft } from "#/components/rune-icons.tsx";
+import {
+  GooeyColorPicker,
+  toHex,
+} from "#/components/ui/gooey-color-picker.tsx";
 import { attempt } from "#/lib/attempt.ts";
+import { planHasTeams } from "#/lib/billing.ts";
 import { island } from "#/lib/island.ts";
 import {
   DEFAULT_LINK_TITLE,
@@ -54,11 +60,6 @@ const sameDraft = (a: Draft, b: Draft) =>
   a.background === b.background &&
   a.color.toLowerCase() === b.color.toLowerCase();
 
-/**
- * Edits the team's short link page: logo, title and background, with the
- * page's own branded panel as a live preview. One design per team, changed by
- * its owner; every link from a team member's saved devices shows it.
- */
 export function LinkPageEditor({ onBack }: { onBack: () => void }) {
   const { session, openAccountMenu } = useAccountSession();
   const signedIn = Boolean(session?.user);
@@ -121,9 +122,6 @@ function SignedInEditor() {
       keepDraft && previous
         ? {
             ...previous,
-            // A new background image is shown right away. Removing one keeps
-            // the image tab open for the next upload; the saved page falls
-            // back to a shader on its own.
             background:
               response.design.background === "image"
                 ? "image"
@@ -214,16 +212,14 @@ function SignedInEditor() {
   if (access === "member") {
     return (
       <div className="flex flex-col gap-5">
-        <LinkBrandPanel
-          design={saved}
-          split
-          preview
-          className="border-border h-44 rounded-2xl border"
-        />
+        <LinkPagePreview design={saved} />
         <p className="text-muted-foreground text-sm leading-relaxed">
           Your team’s links use this design. Only the team owner can change it.
         </p>
         {deviceHint}
+        <Section title="Custom domain">
+          <CustomDomainSettings />
+        </Section>
       </div>
     );
   }
@@ -255,12 +251,7 @@ function SignedInEditor() {
 
   return (
     <div className="flex flex-col gap-5">
-      <LinkBrandPanel
-        design={preview}
-        split
-        preview
-        className="border-border h-44 rounded-2xl border"
-      />
+      <LinkPagePreview design={preview} />
 
       {deviceHint}
 
@@ -363,20 +354,24 @@ function SignedInEditor() {
           Save
         </StatefulButton>
       </div>
+
+      <Section title="Custom domain">
+        <CustomDomainSettings />
+      </Section>
     </div>
   );
 }
 
 function NoTeam() {
   const { session } = useAccountSession();
-  const enterprise = session?.user?.plan === "enterprise";
+  const canCreate = planHasTeams(session?.user?.plan);
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm leading-relaxed">
-        Custom link pages are part of teams on the enterprise plan.
+        Custom link pages are part of the Team and Multi Team plans.
       </p>
       <p className="text-muted-foreground text-xs leading-relaxed">
-        {enterprise
+        {canCreate
           ? "Create a team from the Team panel, then design the page every member’s links share."
           : "Until then your links keep the Phemera look."}
       </p>
@@ -395,10 +390,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/**
- * Image or shader, as underline tabs. The image tab reuses the drag-and-drop
- * uploader; the shader tab lists every preset as scrolling tabs.
- */
 function BackgroundSection({
   background,
   color,
@@ -422,7 +413,6 @@ function BackgroundSection({
   onUpload: (file: File) => void;
   onRemoveImage: () => void;
 }) {
-  // Coming back from the image tab restores the shader picked before it.
   const [lastShader, setLastShader] = useState<LinkShader>(
     background === "image" ? "neuro-noise" : background
   );
@@ -494,31 +484,31 @@ function ColorField({
   disabled: boolean;
   onChange: (color: string) => void;
 }) {
-  const id = useId();
   return (
-    <div className="flex items-center gap-3">
-      <input
-        id={id}
-        type="color"
+    <div className="flex flex-col items-center gap-2">
+      <GooeyColorPicker
         value={value}
+        alpha={false}
         disabled={disabled}
-        className="border-border size-9 cursor-pointer rounded-lg border bg-transparent p-0.5 disabled:cursor-not-allowed"
-        onChange={(event) => onChange(event.target.value)}
+        label="Accent color"
+        onChange={(color) => onChange(toHex(color))}
       />
-      <label htmlFor={id} className="text-sm">
-        Accent color{" "}
-        <span className="text-muted-foreground font-mono text-xs uppercase">
+      <div className="flex flex-col items-center gap-0.5">
+        <span className="text-sm">Accent color</span>
+        <span className="text-muted-foreground flex items-center gap-1.5 font-mono text-xs uppercase">
+          <span
+            aria-hidden="true"
+            className="ring-border size-2.5 rounded-full bg-(--accent-swatch) ring-1"
+            // oxlint-disable-next-line shadcn/no-inline-styles -- The swatch shows the picked color.
+            style={{ "--accent-swatch": value }}
+          />
           {value}
         </span>
-      </label>
+      </div>
     </div>
   );
 }
 
-/**
- * One stored image through the slim drag-and-drop uploader: a dropped file
- * uploads at once and shows as uploading, then the saved image takes its place.
- */
 function ImageUpload({
   label,
   url,

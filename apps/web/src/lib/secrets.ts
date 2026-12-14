@@ -149,7 +149,6 @@ const fetchCiphertext = async (
     let size = 0;
     try {
       while (true) {
-        // Bound the response even when the server omits Content-Length.
         // oxlint-disable-next-line no-await-in-loop
         const { done, value } = await reader.read();
         if (done) {

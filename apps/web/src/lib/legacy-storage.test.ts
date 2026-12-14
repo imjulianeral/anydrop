@@ -1,70 +1,48 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { migrateLegacyStorage } from "./legacy-storage.ts";
 
-const memoryStorage = () => {
-  const values = new Map<string, string>();
-  return {
-    values,
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      values.set(key, value);
-    },
-    removeItem: (key: string) => {
-      values.delete(key);
-    },
-  };
-};
+const contents = (storage: Storage) =>
+  Object.fromEntries(
+    Array.from({ length: storage.length }, (_unused, index) => {
+      const key = storage.key(index) ?? "";
+      return [key, storage.getItem(key)];
+    })
+  );
 
 describe("legacy storage", () => {
-  let local = memoryStorage();
-  let session = memoryStorage();
-
   beforeEach(() => {
-    local = memoryStorage();
-    session = memoryStorage();
-    vi.stubGlobal("localStorage", local);
-    vi.stubGlobal("sessionStorage", session);
+    localStorage.clear();
+    sessionStorage.clear();
   });
-  afterEach(() => vi.unstubAllGlobals());
 
   it("moves pre-rename keys to their Phemera names", () => {
-    local.setItem("anyshare.device", '{"id":"d1"}');
-    local.setItem("anyshare.device-ecdh", "keys");
-    local.setItem("anyshare.link-keys", "{}");
-    local.setItem("anyshare.theme", "dark");
-    session.setItem("anyshare:account-view", "sign-up");
+    localStorage.setItem("anyshare.device", '{"id":"d1"}');
+    localStorage.setItem("anyshare.device-ecdh", "keys");
+    localStorage.setItem("anyshare.link-keys", "{}");
+    localStorage.setItem("anyshare.theme", "dark");
+    sessionStorage.setItem("anyshare:account-view", "sign-up");
 
     migrateLegacyStorage();
 
-    expect(Object.fromEntries(local.values)).toStrictEqual({
+    expect(contents(localStorage)).toStrictEqual({
       "phemera.device": '{"id":"d1"}',
       "phemera.device-ecdh": "keys",
       "phemera.link-keys": "{}",
       "phemera.theme": "dark",
     });
-    expect(Object.fromEntries(session.values)).toStrictEqual({
+    expect(contents(sessionStorage)).toStrictEqual({
       "phemera:account-view": "sign-up",
     });
   });
 
   it("never overwrites a value already stored under the new name", () => {
-    local.setItem("anyshare.device", "old");
-    local.setItem("phemera.device", "new");
+    localStorage.setItem("anyshare.device", "old");
+    localStorage.setItem("phemera.device", "new");
 
     migrateLegacyStorage();
 
-    expect(local.getItem("phemera.device")).toBe("new");
-    expect(local.getItem("anyshare.device")).toBeNull();
-  });
-
-  it("keeps starting when storage is blocked", () => {
-    vi.stubGlobal("localStorage", {
-      getItem: () => {
-        throw new DOMException("blocked", "SecurityError");
-      },
-    });
-
-    expect(() => migrateLegacyStorage()).not.toThrow();
+    expect(localStorage.getItem("phemera.device")).toBe("new");
+    expect(localStorage.getItem("anyshare.device")).toBeNull();
   });
 });

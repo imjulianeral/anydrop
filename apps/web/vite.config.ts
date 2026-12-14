@@ -4,15 +4,25 @@ import { devtools } from "@tanstack/devtools-vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import viteReact, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
+import { configDefaults } from "vitest/config";
 
 import { apiDevPort } from "../../infra/ports.ts";
+import { seo } from "./build/seo.ts";
+import { serviceWorker } from "./build/service-worker.ts";
+
+const BROWSER_TESTS = [
+  "src/lib/auth-passkeys.test.ts",
+  "src/lib/auth.test.ts",
+  "src/lib/device-crypto.test.ts",
+  "src/lib/legacy-storage.test.ts",
+  "src/lib/link-design.test.ts",
+  "src/lib/link-keys.test.ts",
+  "src/lib/plans.test.ts",
+];
 
 const config = defineConfig(({ mode }) => ({
   resolve: { tsconfigPaths: true },
   optimizeDeps: {
-    // `react/compiler-runtime` is injected by the React Compiler transform, so
-    // the dep scanner can't see it; pre-bundle it with React to avoid a
-    // mid-session re-optimization that loads two React copies.
     include: [
       "react/compiler-runtime",
       "recharts",
@@ -27,8 +37,6 @@ const config = defineConfig(({ mode }) => ({
       target: "react",
       autoCodeSplitting: true,
       codeSplittingOptions: {
-        // Splitting this file emits `s.$code.tsx?tsr-split=*`, and workerd
-        // serves percent-encoded `$` paths as HTML instead of the module.
         splitBehavior: ({ routeId }) => {
           if (routeId === "/s/$code") {
             return [];
@@ -38,12 +46,31 @@ const config = defineConfig(({ mode }) => ({
     }),
     viteReact(),
     babel({ presets: [reactCompilerPreset()] }),
+    seo(),
+    serviceWorker(),
   ],
+  test: {
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "node",
+          environment: "node",
+          exclude: [...configDefaults.exclude, ...BROWSER_TESTS],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "browser",
+          environment: "happy-dom",
+          include: BROWSER_TESTS,
+        },
+      },
+    ],
+  },
   server: {
     port: 3000,
-    // Production routes `/auth/*` and `/media/*` on the website's domain to
-    // the Api Worker. Proxying here keeps the session cookie first-party and
-    // link page images same-origin in dev too.
     proxy: Object.fromEntries(
       ["/auth", "/media"].map((path) => [
         path,

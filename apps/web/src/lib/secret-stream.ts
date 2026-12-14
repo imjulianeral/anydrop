@@ -1,4 +1,3 @@
-import { argon2id } from "hash-wasm";
 import sodium from "libsodium-wrappers";
 import type { StateAddress } from "libsodium-wrappers";
 
@@ -27,7 +26,9 @@ import {
 } from "./secret-stream-format.ts";
 import type { SecretFileMetadata } from "./secret-stream-format.ts";
 
-// The runtime exposes ready only on the default export.
+const loadArgon2id = () =>
+  import("#/lib/wasm/argon2.ts").then((module) => module.argon2id);
+
 // oxlint-disable-next-line import/no-named-as-default-member
 const sodiumReady = sodium.ready;
 
@@ -37,7 +38,6 @@ interface StreamOptions {
 }
 
 interface SealStreamOptions extends StreamOptions {
-  /** Sees each plaintext record before it is encrypted and wiped. */
   onPlaintext?: (bytes: Uint8Array) => void;
 }
 
@@ -130,7 +130,6 @@ const sealStreamWithKey = async <T extends StreamSecret | StreamV3Secret>(
     await writer.write(push(metadata));
     for (let offset = 0; offset < file.size; offset += secretRecordBytes) {
       options.signal.throwIfAborted();
-      // Await each write to keep only one plaintext record in flight.
       // oxlint-disable-next-line no-await-in-loop
       const bytes = new Uint8Array(
         // oxlint-disable-next-line no-await-in-loop
@@ -308,7 +307,9 @@ const deriveStreamKey = async (password: string, secret: StreamSecret) => {
     throw new Error("Enter the password for this Secret.");
   }
   await sodiumReady;
-  return await argon2id({
+  return await (
+    await loadArgon2id()
+  )({
     password,
     salt: fromBase64(secret.salt),
     memorySize: secret.memory,
@@ -375,7 +376,6 @@ class RecordReader {
     while (written < length) {
       this.signal.throwIfAborted();
       if (this.offset === this.pending.length) {
-        // Network chunks need not align with encrypted records.
         // oxlint-disable-next-line no-await-in-loop
         const result = await this.reader.read();
         if (result.done) {

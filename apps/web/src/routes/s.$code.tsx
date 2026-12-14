@@ -8,16 +8,26 @@ import type { ReactNode } from "react";
 
 import { PhemeraLogo } from "#/components/phemera-logo.tsx";
 import { ApiError, getShortLink } from "#/lib/api.ts";
+import { privateHead, routeHead } from "#/lib/seo.ts";
 import {
   isRouteModuleLoadError,
+  shortLinkHomeUrl,
   shortLinkLoadErrorMessage,
+  teamDomainRedirect,
 } from "#/lib/short-link.ts";
+
+const leavingPage = () => Promise.withResolvers<never>().promise;
 
 export const Route = createFileRoute("/s/$code")({
   loader: async ({ params }) => {
     try {
       return await getShortLink(params.code);
     } catch (error) {
+      const target = teamDomainRedirect(error, globalThis.location);
+      if (target) {
+        globalThis.location.replace(target);
+        return await leavingPage();
+      }
       if (
         error instanceof ApiError &&
         (error.status === 404 || error.status === 410)
@@ -27,14 +37,12 @@ export const Route = createFileRoute("/s/$code")({
       throw error;
     }
   },
-  // Passed directly (not wrapped) so the router awaits `.preload()` before
-  // rendering; `Lazy` then never suspends via `use()`, which React 19.3 rejects
-  // when the resolved render skips it.
   component: lazyRouteComponent(
     () => import("#/components/short-link-page.tsx"),
     "ShortLinkPage"
   ),
   pendingComponent: ShortLinkPending,
+  head: () => routeHead(privateHead("Shared with Phemera")),
   notFoundComponent: ShortLinkUnavailable,
   errorComponent: ShortLinkRouteError,
 });
@@ -105,7 +113,7 @@ function ShortLinkStatus({
     <main className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
       <a
         className="mb-4 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4"
-        href="/"
+        href={shortLinkHomeUrl()}
       >
         <PhemeraLogo className="h-6 w-auto" />
       </a>
@@ -121,7 +129,7 @@ const actionClassName =
 
 function HomeLink() {
   return (
-    <a className={actionClassName} href="/">
+    <a className={actionClassName} href={shortLinkHomeUrl()}>
       Back to Phemera
     </a>
   );

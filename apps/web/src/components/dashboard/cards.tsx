@@ -6,7 +6,6 @@ import type { RuneIcon } from "#/components/rune-icons.tsx";
 import type { Trend } from "#/lib/dashboard.ts";
 import { cn } from "#/lib/utils.ts";
 
-/** The dashboard's framed surface, with an optional title row. */
 export function Panel({
   title,
   description,
@@ -43,7 +42,7 @@ export function Panel({
   );
 }
 
-function TrendBadge({ trend }: { trend: Trend }) {
+export function TrendBadge({ trend }: { trend: Trend }) {
   if (trend.direction === "flat") {
     return <span className="text-muted-foreground text-xs">No change</span>;
   }
@@ -70,7 +69,6 @@ function TrendBadge({ trend }: { trend: Trend }) {
   );
 }
 
-/** One headline number with its change against the period before. */
 export function StatCard({
   label,
   value,
@@ -84,7 +82,6 @@ export function StatCard({
   value: number | null;
   suffix?: string;
   icon: RuneIcon;
-  /** The series colour this number draws with in the charts below. */
   color?: string;
   trend?: Trend | null;
   hint?: string;
@@ -121,7 +118,6 @@ export function StatCard({
   );
 }
 
-/** A small labelled figure inside a panel. */
 export function Figure({
   label,
   value,
@@ -130,7 +126,6 @@ export function Figure({
 }: {
   label: string;
   value: ReactNode;
-  /** A swatch naming the series this figure draws in a chart beside it. */
   color?: string;
   children?: ReactNode;
 }) {

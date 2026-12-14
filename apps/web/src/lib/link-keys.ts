@@ -35,5 +35,5 @@ export const forgetLinkKey = (code: string): void => {
 };
 export const loadLinkKey = (code: string): Uint8Array<ArrayBuffer> | null =>
   parseFragmentKey(readKeys()[code] ?? "");
-export const linkPageUrl = (code: string): string =>
-  shortPageUrl(code, loadLinkKey(code) ?? undefined);
+export const linkPageUrl = (code: string, host?: string | null): string =>
+  shortPageUrl(code, loadLinkKey(code) ?? undefined, host);

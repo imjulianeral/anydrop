@@ -12,11 +12,6 @@ import { ISLAND_PRIORITY, island } from "#/lib/island.ts";
 
 type ClaimAction = "accept" | "decline";
 
-/**
- * Puts a pending request on the island, asking this device to confirm when a
- * nearby account wants to save it. Accepting doesn't sign anyone in here; it
- * only adds the device to that person's saved devices.
- */
 export function DeviceClaimIsland() {
   const { self, claims, respondToClaim } = useAppSession();
   const [busy, setBusy] = useState<ClaimAction | null>(null);
@@ -110,7 +105,6 @@ function ClaimView({
           ) : null}
         </div>
       </div>
-      {/* h-10 buttons at 8px padding keep the bottom corners concentric. */}
       <div className="grid w-full grid-cols-2 gap-2">
         <Button
           variant="secondary"

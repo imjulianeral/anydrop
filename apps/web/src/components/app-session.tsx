@@ -21,6 +21,7 @@ import {
   listPeers,
 } from "#/lib/api.ts";
 import type { DeviceClaim, Peer } from "#/lib/api.ts";
+import { ignoreFailure } from "#/lib/best-effort.ts";
 import { connectRoom } from "#/lib/cable.ts";
 import { loadDeviceKeyPair } from "#/lib/device-crypto.ts";
 import {
@@ -36,15 +37,12 @@ interface AppSession {
   self: Peer;
   peers: Peer[];
   connected: boolean;
-  /** Nearby accounts asking to save this device, waiting for an answer here. */
   claims: DeviceClaim[];
   respondToClaim: (id: string, action: "accept" | "decline") => Promise<void>;
   setPeers: (updater: Peer[] | ((current: Peer[]) => Peer[])) => void;
   subscribeToEvents: (handler: CableEventHandler) => () => void;
 }
 
-// Presence events don't say how this device reaches the peer, so keep the
-// relation from the last peer list.
 const mergePeers = (current: Peer[], incoming: Peer[]): Peer[] => {
   const next = new Map(current.map((peer) => [peer.id, peer]));
   for (const peer of incoming) {
@@ -91,7 +89,6 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
     peersRef.current = peers;
   }, [peers]);
 
-  // The server's name wins: a saved device uses the name its owner chose.
   const rememberDevice = useCallback((device: Peer, sessionToken: string) => {
     saveLocalDevice({
       sessionToken,
@@ -184,9 +181,7 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
       return;
     }
     const refresh = () => {
-      void refreshDevices().catch(() => {
-        // Keep the last snapshot until the connection recovers.
-      });
+      void refreshDevices().catch(ignoreFailure);
     };
     const disconnect = connectRoom(token, {
       onConnect: () => {
@@ -208,7 +203,6 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
           const device = payload.device as Peer;
           setSelf((current) => (current ? { ...current, ...device } : current));
           rememberDevice(device, token);
-          // Saving or removing this device changes which peers are ours.
           refresh();
         }
         if (type === "peers_changed") {
@@ -217,7 +211,6 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
         if (type === "peer_joined" || type === "peer_updated") {
           const peer = payload as unknown as Peer;
           if (peer.id && peer.id !== selfIdRef.current) {
-            // A newcomer's relation is unknown until the list is refetched.
             const known = peersRef.current.some((item) => item.id === peer.id);
             setPeers((current) => mergePeers(current, [peer]));
             if (!known) {
@@ -250,9 +243,7 @@ export function AppSessionProvider({ children }: AppSessionProviderProps) {
       }
       const { claim } = await answerDeviceClaim(token, id, action);
       setClaims((current) => mergeClaim(current, claim));
-      void refreshDevices().catch(() => {
-        // The answer went through; a later refresh will update presence.
-      });
+      void refreshDevices().catch(ignoreFailure);
     },
     [token, refreshDevices]
   );

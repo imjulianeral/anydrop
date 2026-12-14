@@ -11,10 +11,19 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AboutRouteImport } from './routes/about'
+import { Route as ConfirmEmailRouteImport } from './routes/confirm-email'
+import { Route as LinkPreviewRouteImport } from './routes/link-preview'
+import { Route as PickerCheckRouteImport } from './routes/picker-check'
+import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SecurityRouteImport } from './routes/security'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppLinksRouteImport } from './routes/_app/links'
+import { Route as EsPrivacidadRouteImport } from './routes/es/privacidad'
+import { Route as EsTerminosRouteImport } from './routes/es/terminos'
 import { Route as JoinTokenRouteImport } from './routes/join.$token'
 import { Route as SCodeRouteImport } from './routes/s.$code'
 
@@ -27,9 +36,44 @@ const AboutRoute = AboutRouteImport.update({
   path: '/about',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ConfirmEmailRoute = ConfirmEmailRouteImport.update({
+  id: '/confirm-email',
+  path: '/confirm-email',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LinkPreviewRoute = LinkPreviewRouteImport.update({
+  id: '/link-preview',
+  path: '/link-preview',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PickerCheckRoute = PickerCheckRouteImport.update({
+  id: '/picker-check',
+  path: '/picker-check',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SecurityRoute = SecurityRouteImport.update({
   id: '/security',
   path: '/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -47,6 +91,16 @@ const AppLinksRoute = AppLinksRouteImport.update({
   path: '/links',
   getParentRoute: () => AppRoute,
 } as any)
+const EsPrivacidadRoute = EsPrivacidadRouteImport.update({
+  id: '/es/privacidad',
+  path: '/es/privacidad',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EsTerminosRoute = EsTerminosRouteImport.update({
+  id: '/es/terminos',
+  path: '/es/terminos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const JoinTokenRoute = JoinTokenRouteImport.update({
   id: '/join/$token',
   path: '/join/$token',
@@ -61,17 +115,35 @@ const SCodeRoute = SCodeRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/about': typeof AboutRoute
+  '/confirm-email': typeof ConfirmEmailRoute
+  '/link-preview': typeof LinkPreviewRoute
+  '/picker-check': typeof PickerCheckRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/security': typeof SecurityRoute
+  '/terms': typeof TermsRoute
   '/dashboard': typeof AppDashboardRoute
   '/links': typeof AppLinksRoute
+  '/es/privacidad': typeof EsPrivacidadRoute
+  '/es/terminos': typeof EsTerminosRoute
   '/join/$token': typeof JoinTokenRoute
   '/s/$code': typeof SCodeRoute
 }
 export interface FileRoutesByTo {
   '/about': typeof AboutRoute
+  '/confirm-email': typeof ConfirmEmailRoute
+  '/link-preview': typeof LinkPreviewRoute
+  '/picker-check': typeof PickerCheckRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/security': typeof SecurityRoute
+  '/terms': typeof TermsRoute
   '/dashboard': typeof AppDashboardRoute
   '/links': typeof AppLinksRoute
+  '/es/privacidad': typeof EsPrivacidadRoute
+  '/es/terminos': typeof EsTerminosRoute
   '/join/$token': typeof JoinTokenRoute
   '/s/$code': typeof SCodeRoute
   '/': typeof AppIndexRoute
@@ -80,9 +152,18 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/about': typeof AboutRoute
+  '/confirm-email': typeof ConfirmEmailRoute
+  '/link-preview': typeof LinkPreviewRoute
+  '/picker-check': typeof PickerCheckRoute
+  '/pricing': typeof PricingRoute
+  '/privacy': typeof PrivacyRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/security': typeof SecurityRoute
+  '/terms': typeof TermsRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/links': typeof AppLinksRoute
+  '/es/privacidad': typeof EsPrivacidadRoute
+  '/es/terminos': typeof EsTerminosRoute
   '/join/$token': typeof JoinTokenRoute
   '/s/$code': typeof SCodeRoute
   '/_app/': typeof AppIndexRoute
@@ -92,17 +173,35 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/about'
+    | '/confirm-email'
+    | '/link-preview'
+    | '/picker-check'
+    | '/pricing'
+    | '/privacy'
+    | '/reset-password'
     | '/security'
+    | '/terms'
     | '/dashboard'
     | '/links'
+    | '/es/privacidad'
+    | '/es/terminos'
     | '/join/$token'
     | '/s/$code'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/about'
+    | '/confirm-email'
+    | '/link-preview'
+    | '/picker-check'
+    | '/pricing'
+    | '/privacy'
+    | '/reset-password'
     | '/security'
+    | '/terms'
     | '/dashboard'
     | '/links'
+    | '/es/privacidad'
+    | '/es/terminos'
     | '/join/$token'
     | '/s/$code'
     | '/'
@@ -110,9 +209,18 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/about'
+    | '/confirm-email'
+    | '/link-preview'
+    | '/picker-check'
+    | '/pricing'
+    | '/privacy'
+    | '/reset-password'
     | '/security'
+    | '/terms'
     | '/_app/dashboard'
     | '/_app/links'
+    | '/es/privacidad'
+    | '/es/terminos'
     | '/join/$token'
     | '/s/$code'
     | '/_app/'
@@ -121,7 +229,16 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AboutRoute: typeof AboutRoute
+  ConfirmEmailRoute: typeof ConfirmEmailRoute
+  LinkPreviewRoute: typeof LinkPreviewRoute
+  PickerCheckRoute: typeof PickerCheckRoute
+  PricingRoute: typeof PricingRoute
+  PrivacyRoute: typeof PrivacyRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   SecurityRoute: typeof SecurityRoute
+  TermsRoute: typeof TermsRoute
+  EsPrivacidadRoute: typeof EsPrivacidadRoute
+  EsTerminosRoute: typeof EsTerminosRoute
   JoinTokenRoute: typeof JoinTokenRoute
   SCodeRoute: typeof SCodeRoute
 }
@@ -142,11 +259,60 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AboutRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/confirm-email': {
+      id: '/confirm-email'
+      path: '/confirm-email'
+      fullPath: '/confirm-email'
+      preLoaderRoute: typeof ConfirmEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/link-preview': {
+      id: '/link-preview'
+      path: '/link-preview'
+      fullPath: '/link-preview'
+      preLoaderRoute: typeof LinkPreviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/picker-check': {
+      id: '/picker-check'
+      path: '/picker-check'
+      fullPath: '/picker-check'
+      preLoaderRoute: typeof PickerCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/security': {
       id: '/security'
       path: '/security'
       fullPath: '/security'
       preLoaderRoute: typeof SecurityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -169,6 +335,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/links'
       preLoaderRoute: typeof AppLinksRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/es/privacidad': {
+      id: '/es/privacidad'
+      path: '/es/privacidad'
+      fullPath: '/es/privacidad'
+      preLoaderRoute: typeof EsPrivacidadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/es/terminos': {
+      id: '/es/terminos'
+      path: '/es/terminos'
+      fullPath: '/es/terminos'
+      preLoaderRoute: typeof EsTerminosRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/join/$token': {
       id: '/join/$token'
@@ -204,7 +384,16 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AboutRoute: AboutRoute,
+  ConfirmEmailRoute: ConfirmEmailRoute,
+  LinkPreviewRoute: LinkPreviewRoute,
+  PickerCheckRoute: PickerCheckRoute,
+  PricingRoute: PricingRoute,
+  PrivacyRoute: PrivacyRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   SecurityRoute: SecurityRoute,
+  TermsRoute: TermsRoute,
+  EsPrivacidadRoute: EsPrivacidadRoute,
+  EsTerminosRoute: EsTerminosRoute,
   JoinTokenRoute: JoinTokenRoute,
   SCodeRoute: SCodeRoute,
 }

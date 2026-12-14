@@ -15,25 +15,19 @@ export interface IslandNotice {
   kind: "success" | "error";
 }
 
-/**
- * Something that wants the island. Only the highest priority activity shows;
- * the others wait underneath it and come back when it leaves.
- */
 export interface IslandActivity {
-  /** Identifies the content; a new id morphs the island to the new view. */
   id: string;
   priority: number;
-  /** The expanded view. `null` shows `compact` instead. */
   view: ReactNode | null;
-  /** Classes for the expanded view's container (width, layout). */
   viewClassName?: string;
   compact?: ReactNode;
 }
 
-/** Highest first: a passing notice covers everything, then asks, then work. */
 export const ISLAND_PRIORITY = {
   notice: 50,
   claim: 40,
+  update: 35,
+  share: 32,
   message: 30,
   transfer: 20,
   messageCompact: 10,
@@ -64,7 +58,6 @@ export const subscribeIsland = (listener: () => void) => {
 
 export const getIslandState = () => state;
 
-/** Puts `source`'s activity on the island, or takes it off with `null`. */
 export const setIslandActivity = (
   source: string,
   activity: IslandActivity | null
@@ -89,7 +82,6 @@ export const dismissIslandNotice = (id: number) => {
 };
 
 export const island = {
-  /** Shows a passing notice. A newer notice replaces the one on screen. */
   notice(notice: IslandNotice) {
     nextNoticeId += 1;
     publish({ ...state, notice: { ...notice, id: nextNoticeId } });
@@ -97,7 +89,6 @@ export const island = {
   success(title: string, description?: string) {
     island.notice({ title, description, kind: "success" });
   },
-  /** An error notice; the cause's message becomes the description. */
   error(title: string, cause?: unknown) {
     let description: string | undefined;
     if (cause instanceof Error) {

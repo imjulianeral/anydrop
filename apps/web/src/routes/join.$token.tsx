@@ -7,23 +7,27 @@ import {
   AccountSessionProvider,
   useAccountSession,
 } from "#/components/account-session.tsx";
-import { GoogleIcon } from "#/components/account/google-icon.tsx";
 import { PasskeyChooser } from "#/components/account/passkey-chooser.tsx";
+import { ProviderIcon } from "#/components/account/provider-icon.tsx";
 import { Button } from "#/components/motion/button/base.tsx";
 import { StatefulButton } from "#/components/motion/button/stateful.tsx";
 import { Loader } from "#/components/motion/loader.tsx";
 import { attempt } from "#/lib/attempt.ts";
 import {
+  OAUTH_LABELS,
+  enabledProviders,
   signInWithPasskey,
   signUpWithPasskey,
-  startGoogle,
+  startOAuth,
 } from "#/lib/auth.ts";
-import type { PasskeyAuthenticator } from "#/lib/auth.ts";
+import type { OAuthProvider, PasskeyAuthenticator } from "#/lib/auth.ts";
+import { privateHead, routeHead } from "#/lib/seo.ts";
 import { acceptTeamInvitation, previewTeamInvitation } from "#/lib/team.ts";
 import type { InvitationPreview } from "#/lib/team.ts";
 
 export const Route = createFileRoute("/join/$token")({
   component: JoinPage,
+  head: () => routeHead(privateHead("Join a team on Phemera")),
 });
 
 function JoinPage() {
@@ -43,10 +47,6 @@ type Step = "choose" | "signup" | "signin";
 const describe = (error: unknown) =>
   error instanceof Error ? error.message : "Something went wrong. Try again.";
 
-/**
- * Where an emailed team invitation lands. Someone without an account creates
- * one here (Google comes back to this page) and joins in the same step.
- */
 function JoinTeam() {
   const { token } = Route.useParams();
   const { session, unavailable, refresh } = useAccountSession();
@@ -90,7 +90,6 @@ function JoinTeam() {
     [run, refresh, token]
   );
 
-  // Coming back from Google sign-up, finish joining without another click.
   useEffect(() => {
     if (!user || !session?.notice || !preview || autoAccepted.current) {
       return;
@@ -99,10 +98,10 @@ function JoinTeam() {
     void accept();
   }, [user, session?.notice, preview, accept]);
 
-  const google = (intent: "sign_up" | "sign_in") =>
+  const oauth = (provider: OAuthProvider, intent: "sign_up" | "sign_in") =>
     run(async () => {
       const current = await refresh();
-      await startGoogle(current.csrf_token, intent, returnTo);
+      await startOAuth(current.csrf_token, provider, intent, returnTo);
     });
 
   const passkey = (
@@ -178,9 +177,9 @@ function JoinTeam() {
 
       {!user && step === "choose" ? (
         <GuestChoices
-          googleEnabled={Boolean(session?.google_enabled)}
+          providers={enabledProviders(session)}
           busy={busy}
-          onGoogle={(intent) => void google(intent)}
+          onProvider={(provider, intent) => void oauth(provider, intent)}
           onPasskey={setStep}
         />
       ) : null}
@@ -206,18 +205,17 @@ function JoinTeam() {
 }
 
 function GuestChoices({
-  googleEnabled,
+  providers,
   busy,
-  onGoogle,
+  onProvider,
   onPasskey,
 }: {
-  googleEnabled: boolean;
+  providers: OAuthProvider[];
   busy: boolean;
-  onGoogle: (intent: "sign_up" | "sign_in") => void;
+  onProvider: (provider: OAuthProvider, intent: "sign_up" | "sign_in") => void;
   onPasskey: (step: Step) => void;
 }) {
   const passkeysSupported = browserSupportsWebAuthn();
-  // One set of buttons at a time; the link below swaps sign-up for sign-in.
   const [mode, setMode] = useState<"sign_up" | "sign_in">("sign_up");
   const signUp = mode === "sign_up";
 
@@ -226,16 +224,18 @@ function GuestChoices({
       <p className="text-sm font-medium">
         {signUp ? "Create your account to join" : "Sign in to join"}
       </p>
-      {googleEnabled ? (
+      {providers.map((provider, index) => (
         <Button
+          key={provider}
+          variant={index === 0 ? "primary" : "outline"}
           className="w-full"
           disabled={busy}
-          onClick={() => onGoogle(mode)}
+          onClick={() => onProvider(provider, mode)}
         >
-          <GoogleIcon />
-          {signUp ? "Sign up with Google" : "Sign in with Google"}
+          <ProviderIcon provider={provider} />
+          {`${signUp ? "Sign up" : "Sign in"} with ${OAUTH_LABELS[provider]}`}
         </Button>
-      ) : null}
+      ))}
       <Button
         variant="outline"
         className="w-full"

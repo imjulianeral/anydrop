@@ -64,8 +64,6 @@ export function PeerCarousel({
     <section
       ref={containerRef}
       aria-label="Available devices and groups"
-      // On phones the stage spans the page's px-5 gutters, so balls roll off
-      // the screen edge instead of being cut 20px inside it.
       className="flex w-[calc(100%+2.5rem)] max-w-5xl flex-col items-center gap-2 sm:w-full"
     >
       <CylinderCarousel

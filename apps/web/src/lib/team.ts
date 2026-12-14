@@ -23,14 +23,12 @@ export interface Team {
   name: string;
   role: TeamRole;
   members: TeamMember[];
-  /** Only the owner sees pending invitations. */
   invitations: TeamInvitation[];
 }
 
 export interface InvitationPreview {
   team: string;
   invited_by: string | null;
-  /** Partly hidden, such as `j•••@example.com`. */
   email: string;
   expires_at: string;
 }
@@ -49,7 +47,6 @@ export const deleteTeam = (csrfToken: string) =>
 export const leaveTeam = (csrfToken: string) =>
   authRequest("team/leave", csrfToken);
 
-/** Emails the invitation and returns its link, to share another way if needed. */
 export const inviteToTeam = (csrfToken: string, email: string) =>
   authRequest<{ invitation: TeamInvitation; url: string }>(
     "team/invitations",

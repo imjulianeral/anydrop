@@ -1,0 +1,40 @@
+{
+  "note": "Sealed by apps/backend/lib/phemera/device_crypto.ex to a throwaway browser key. Regenerating needs both apps.",
+  "browser_private_key": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgmcYit3Vqo+K0Wp2WuPB8VJnn8hryyHJ3/xe05QVhV7ihRANCAAT/BXFjTKmC6V/7yfnluOr+fgSkuJmxDdtKKRApTiiPUAhFsyeOpM/+G+EmqDgtjjcIKlIzonhR+9zGSI/40JB/",
+  "text": {
+    "body": "xgh4zICUZ90jQBlYpyBeqFdY2MGgiFXZ68tkUE9AGZ67xqo=",
+    "secret": {
+      "cipher": "aes-256-gcm",
+      "iv": "9r5+oGKMYjs9GGUt",
+      "kdf": "hkdf-sha256",
+      "password": false,
+      "version": 3,
+      "wrap": {
+        "alg": "ecdh-p256-hkdf-aes-gcm",
+        "ciphertext": "TCdR3eCVoZymLmDRwbOuH1TeJYvQTxmjlmTiCY/3mwlPDBhPTreKSBxD0vljcqVq",
+        "ephemeral_public": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEW74pEhRVuwUjOH2SfadR9eSCk5uSdntxmkXtY8XTGGrXz4Gr8p+oE9Xi4Eigube4EzYimL2lov7xAi8osbakgQ==",
+        "iv": "9H2bAC2cU0LVah0v"
+      }
+    }
+  },
+  "text_plaintext": "from the server ✓",
+  "file": {
+    "secret": {
+      "cipher": "aes-256-gcm",
+      "iv": "g0/MBhqyFAd5An5Y",
+      "kdf": "hkdf-sha256",
+      "password": false,
+      "version": 3,
+      "wrap": {
+        "alg": "ecdh-p256-hkdf-aes-gcm",
+        "ciphertext": "ecxbQr3ALpyWpus/+uaXfbnr5ouswzQEsfpleqqPG/tpsr44zU/9hy53E2OgZ/fu",
+        "ephemeral_public": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfNq8RKyHne9RL4n0jpBDx9ejvG5v2iR2Jm1oswQJzPwy4/GWtaXYH9UVfZkOLuAWvzzwN9LYeSJORTCyTS1B3Q==",
+        "iv": "qYBDk6u+ZzRw7sv1"
+      }
+    },
+    "ciphertext": "6HEYl4maLffYxmsmqpiDshQLSArCTmcTF0Gm/obuooON1pM5XGnO9d36VrE4ueXOQeIMPVzYXgQTzKLZ+7yrKlNcoJzjfUeiJR0+GrMW"
+  },
+  "file_name": "report.csv",
+  "file_type": "text/csv",
+  "file_plaintext": "a,b\n1,2\n"
+}

@@ -25,11 +25,9 @@ interface MessageNotification {
 
 const SENT_NOTICE_MS = 5000;
 
-/** Puts incoming and just-sent messages on the island. */
 export function MessageNotifications() {
   const { self, peers, claims, subscribeToEvents } = useAppSession();
   const [notifications, setNotifications] = useState<MessageNotification[]>([]);
-  // The island opens for each new notification until the person collapses it.
   const [collapsedId, setCollapsedId] = useState<string | null>(null);
   const seen = useRef(new Set<string>());
   const [notification] = notifications;
@@ -90,7 +88,6 @@ export function MessageNotifications() {
   }, []);
 
   useEffect(() => {
-    // A pending request covers the island; hold "Sent" until it can be seen.
     if (!notification || notification.source !== "sent" || claim) {
       return;
     }
@@ -154,7 +151,6 @@ function messageActivity({
 
   return {
     id: transfer.id,
-    // Collapsed, it steps back behind transfer progress.
     priority: expanded
       ? ISLAND_PRIORITY.message
       : ISLAND_PRIORITY.messageCompact,

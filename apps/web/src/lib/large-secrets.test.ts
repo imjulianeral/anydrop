@@ -1,3 +1,4 @@
+/* oxlint-disable landmines-testing/no-test-doubles -- Node has no Worker, origin private file system or FileSystemFileHandle; these tests drive that boundary to check the lifecycle around it. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runStreamTask, withPreparedFile } from "./large-secrets.ts";
@@ -53,8 +54,6 @@ class TestWorker extends EventTarget {
 
 describe("large Secret operation lifecycle", () => {
   beforeEach(() => {
-    // oxlint-disable-next-line unicorn/no-useless-undefined -- Removes Temporal for this test.
-    vi.stubGlobal("Temporal", undefined);
     vi.useFakeTimers();
     vi.stubGlobal("Worker", TestWorker);
   });
@@ -191,10 +190,7 @@ describe("large Secret operation lifecycle", () => {
                     getFile: () => Promise.resolve(encrypted),
                   }),
               }),
-            removeEntry: () =>
-              new Promise<void>(() => {
-                // Never settles, like a cleanup the browser leaves hanging.
-              }),
+            removeEntry: () => Promise.race<never>([]),
           }),
       },
     });

@@ -6,26 +6,21 @@ import {
   UsersRound,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { useEffect, useRef, useState } from "react";
-import type { Dispatch, SetStateAction } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { useAccountDevices } from "#/components/account-devices.tsx";
 import { useAccountSession } from "#/components/account-session.tsx";
 import { AppDock } from "#/components/app-dock.tsx";
 import type { DockAction } from "#/components/app-dock.tsx";
 import { useAppSession } from "#/components/app-session.tsx";
-import { CreateLinkPanel } from "#/components/create-link-panel.tsx";
-import { DashboardPanel } from "#/components/dashboard/dashboard-panel.tsx";
 import { DevicesPanel } from "#/components/devices-panel.tsx";
 import { EmptyState } from "#/components/empty-state.tsx";
 import { FileComposer } from "#/components/file-composer.tsx";
-import { GroupManageModal } from "#/components/group-manage-modal.tsx";
 import { GroupsPanel } from "#/components/groups-panel.tsx";
-import { LinkDetails } from "#/components/link-details.tsx";
-import { LinkHistoryPanel } from "#/components/link-history-panel.tsx";
-import { LinkPageEditor } from "#/components/link-page-editor.tsx";
 import { BloomMenu } from "#/components/motion/bloom-menu.tsx";
 import { Button } from "#/components/motion/button/base.tsx";
+import { Loader } from "#/components/motion/loader.tsx";
 import { MorphingModal } from "#/components/motion/morphing-modal.tsx";
 import {
   MorphPopover,
@@ -35,6 +30,9 @@ import {
 import { ShaderBackground } from "#/components/motion/shader-background.tsx";
 import { PeerCarousel } from "#/components/peer-carousel.tsx";
 import { PhemeraLogo } from "#/components/phemera-logo.tsx";
+import { PlanGate } from "#/components/plan-gate.tsx";
+import { PlanShowcase } from "#/components/plan-showcase.tsx";
+import { PulseDot } from "#/components/pulse-dot.tsx";
 import {
   ArrowLeft,
   LayoutDashboard,
@@ -42,32 +40,98 @@ import {
   Radio,
   X,
 } from "#/components/rune-icons.tsx";
+import { SaveDeviceForLinks } from "#/components/save-device-for-links.tsx";
 import { SelfCard } from "#/components/self-card.tsx";
 import { SendOptions } from "#/components/send-options.tsx";
-import { TeamPanel } from "#/components/team-panel.tsx";
+import {
+  SharedPayloadIsland,
+  useSharedPayload,
+} from "#/components/shared-payload.tsx";
 import { TextComposer } from "#/components/text-composer.tsx";
 import { TransferHistory } from "#/components/transfer-history.tsx";
 import type { DeviceGroup, Peer, ShortLink, Transfer } from "#/lib/api.ts";
 import { attempt } from "#/lib/attempt.ts";
+import type { AccountSession, PlanId } from "#/lib/auth.ts";
+import { planHasTeams } from "#/lib/billing.ts";
 import {
   defaultCircleFilter,
+  entitledCircles,
+  filterFeature,
   groupsFor,
   peersFor,
 } from "#/lib/circle-filter.ts";
 import type { CircleFilter } from "#/lib/circle-filter.ts";
+import { useBackdropPixels } from "#/lib/hooks/use-backdrop-pixels.ts";
 import { island } from "#/lib/island.ts";
 import { linkLabel } from "#/lib/link-label.ts";
+import { FEATURE_COPY, planAllows, planIncludes } from "#/lib/plan-gates.ts";
+import type { GatedFeature } from "#/lib/plan-gates.ts";
+import { preloadable, whenIdle } from "#/lib/preloadable.ts";
 import { SHARE_BACKGROUND_SHADER } from "#/lib/share-shaders.ts";
+import { clearSharedPayload } from "#/lib/share-target.ts";
 import { useGroups } from "#/lib/use-groups.ts";
 import { usePeerTransfers } from "#/lib/use-peer-transfers.ts";
 import { useSendTransfers } from "#/lib/use-send-transfers.ts";
+import type { FileSendProgress } from "#/lib/use-send-transfers.ts";
 import { cn } from "#/lib/utils.ts";
+
+const CreateLinkPanel = preloadable(() =>
+  import("#/components/create-link-panel.tsx").then(
+    (module) => module.CreateLinkPanel
+  )
+);
+const DashboardPanel = preloadable(() =>
+  import("#/components/dashboard/dashboard-panel.tsx").then(
+    (module) => module.DashboardPanel
+  )
+);
+const GroupManageModal = preloadable(() =>
+  import("#/components/group-manage-modal.tsx").then(
+    (module) => module.GroupManageModal
+  )
+);
+const LinkDetails = preloadable(() =>
+  import("#/components/link-details.tsx").then((module) => module.LinkDetails)
+);
+const LinkHistoryPanel = preloadable(() =>
+  import("#/components/link-history-panel.tsx").then(
+    (module) => module.LinkHistoryPanel
+  )
+);
+const LinkPageEditor = preloadable(() =>
+  import("#/components/link-page-editor.tsx").then(
+    (module) => module.LinkPageEditor
+  )
+);
+const TeamPanel = preloadable(() =>
+  import("#/components/team-panel.tsx").then((module) => module.TeamPanel)
+);
+const LAZY_PANELS = [
+  CreateLinkPanel,
+  GroupManageModal,
+  DashboardPanel,
+  LinkHistoryPanel,
+  LinkDetails,
+  LinkPageEditor,
+  TeamPanel,
+];
+
+function usePreloadPanels() {
+  useEffect(
+    () =>
+      whenIdle(() => {
+        for (const panel of LAZY_PANELS) {
+          void panel.preload();
+        }
+      }),
+    []
+  );
+}
 
 interface ShareAppProps {
   peerId?: string;
   peerName?: string;
   messageId?: string;
-  /** A panel to open on arrival, such as the dashboard. */
   initialPanel?: "dashboard" | "devices" | "team";
   onSelectPeer: (peer: Peer) => void;
 }
@@ -82,7 +146,6 @@ type SharePanel =
   | "link-stats"
   | "link-page";
 
-/** Which panel Link activity returns to. */
 type StatsOrigin = "history" | "dashboard";
 
 const panelLabels: Record<SharePanel, string> = {
@@ -107,6 +170,19 @@ const panelClassNames: Record<SharePanel, string> = {
   "link-page": "max-h-full max-w-md overflow-y-auto overscroll-contain",
 };
 
+const panelFeatures: Record<SharePanel, GatedFeature | null> = {
+  dashboard: "dashboard",
+  devices: "devices",
+  groups: "groups",
+  history: null,
+  link: "link",
+  "link-page": "customization",
+  "link-stats": "link",
+  team: null,
+};
+
+const LOCKED_PANEL_CLASS = "max-h-full max-w-sm";
+
 export function ShareApp({
   peerId,
   peerName,
@@ -116,10 +192,21 @@ export function ShareApp({
 }: ShareAppProps) {
   const { token, self, peers, connected } = useAppSession();
   const hasTeam = useHasTeam();
-  const { session: account, openAccountMenu } = useAccountSession();
-  const { remove: removeSavedDevice } = useAccountDevices();
+  usePreloadPanels();
+  const {
+    session: account,
+    unavailable: accountUnavailable,
+    openAccountMenu,
+  } = useAccountSession();
+  const { devices: savedDevices, remove: removeSavedDevice } =
+    useAccountDevices();
+  const viewerPlan = viewerPlanOf(account, accountUnavailable);
+  const signedOut = viewerPlan === null;
+  const planView = {
+    devices: planAllows(viewerPlan, "devices"),
+    groups: planAllows(viewerPlan, "groups"),
+  };
   const [savingPeerId, setSavingPeerId] = useState<string | null>(null);
-  const selected = findSelectedPeer(peers, peerId, peerName);
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === "light";
   const [composeText, setComposeText] = useState(false);
@@ -133,6 +220,9 @@ export function ShareApp({
   const [activePanel, setActivePanel] = useState<SharePanel | null>(
     initialPanel ?? null
   );
+  const [managedFeature, setManagedFeature] = useState<GatedFeature | null>(
+    null
+  );
   const [statsLink, setStatsLink] = useState<ShortLink | null>(null);
   const [statsOrigin, setStatsOrigin] = useState<StatsOrigin>("history");
   const [linkBusy, setLinkBusy] = useState(false);
@@ -144,10 +234,15 @@ export function ShareApp({
     error: groupsError,
     refresh: refreshGroups,
   } = useGroups();
-  const activeGroup = groups.find((group) => group.id === activeGroupId);
+  const circles = entitledCircles(peers, groups, planView);
+  const selected = findSelectedPeer(circles.peers, peerId, peerName);
+  const activeGroup = circles.groups.find(
+    (group) => group.id === activeGroupId
+  );
   const managedGroup = groups.find((group) => group.id === manageGroupId);
   const { filter, setFilter, visiblePeers, visibleGroups, empty } =
-    useCircleFilter(peers, groups, selected, activeGroup);
+    useCircleFilter(circles.peers, circles.groups, selected, activeGroup);
+  const pricedFeature = filterFeature(filter, planView);
   const {
     online,
     peerHistoryId,
@@ -171,13 +266,14 @@ export function ShareApp({
     peerHistoryId,
     groupId
   );
-  const { sending, progress, phase, sendText, sendFiles, cancel } =
+  const { sending, progress, fileProgress, sendText, sendFiles, cancel } =
     useSendTransfers({
       token,
       recipients,
       groupId,
       onTransfer: appendTransfer,
     });
+  const shared = useSharedPayload(targetId);
 
   const chooseAction = (kind: "text" | "file") => {
     if (kind === "text") {
@@ -196,6 +292,7 @@ export function ShareApp({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
+    setManagedFeature(null);
     setActivePanel(panel);
   };
 
@@ -203,20 +300,15 @@ export function ShareApp({
     if (!linkBusy) {
       setActivePanel(null);
       setSavingPeerId(null);
+      setManagedFeature(null);
     }
   };
 
-  // Guests can't save devices, so the Save action invites them to sign up.
   const savePeer = (peer: Peer) => {
-    if (!account?.user) {
-      openAccountMenu("signup");
-      return;
-    }
-    setSavingPeerId(peer.id);
+    setSavingPeerId(account?.user ? peer.id : null);
     openPanel("devices");
   };
 
-  // Saved devices stay "mine" after signing out, but removing needs a session.
   const removePeer = (peer: Peer) => {
     if (!account?.user) {
       openAccountMenu("signin");
@@ -239,6 +331,11 @@ export function ShareApp({
   };
 
   const openGroupManager = (id: string | null) => {
+    if (id === null && !planIncludes(viewerPlan, "groups")) {
+      setManagedFeature(null);
+      setActivePanel("groups");
+      return;
+    }
     panelTrigger.current = null;
     setActivePanel(null);
     setCreatingGroup(id === null);
@@ -257,7 +354,15 @@ export function ShareApp({
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !linkBusy) {
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          '[data-slot="dialog-content"], [data-slot="gooey-color-picker"][data-open="true"]'
+        )
+      ) {
+        return;
+      }
+      if (event.key === "Escape" && !linkBusy && !event.defaultPrevented) {
         event.preventDefault();
         setActivePanel(null);
         return;
@@ -299,6 +404,16 @@ export function ShareApp({
     panelTrigger.current?.focus({ preventScroll: true });
     panelTrigger.current = null;
   }, [activePanel]);
+
+  const lockedFeature = lockedPanelFeature(
+    activePanel,
+    viewerPlan,
+    managedFeature
+  );
+  const existing = existingBehindLock(lockedFeature, signedOut, {
+    devices: savedDevices.length,
+    groups: groups.length,
+  });
 
   const dockActions: DockAction[] = shareDockActions(
     activePanel,
@@ -359,50 +474,62 @@ export function ShareApp({
                 {availabilityLabel(connected, peers.length)}
               </output>
             </div>
-            {empty ? (
-              <CircleEmptyState
-                filter={filter}
-                organization={hasTeam}
-                onCreateGroup={() => openGroupManager(null)}
-                onSignIn={() => openAccountMenu("signin")}
-              />
-            ) : (
-              <PeerCarousel
-                // A new list starts the carousel over at its first circle.
-                key={filter}
-                peers={visiblePeers}
-                groups={visibleGroups}
-                selectedId={peerHistoryId}
-                selectedGroupId={groupId ?? null}
-                disabled={sending}
-                onSelect={(peer) => {
-                  setActiveGroupId(null);
-                  onSelectPeer(peer);
-                }}
-                onSend={() => {
-                  setShowShared(false);
-                  setSendOptionsOpen(true);
-                }}
-                onShowItems={() => setShowShared(true)}
-                onSavePeer={savePeer}
-                onRemovePeer={removePeer}
-                onSendGroup={(group) => {
-                  setActiveGroupId(group.id);
-                  setShowShared(false);
-                  if (!group.members.some((member) => member.id !== self.id)) {
-                    island.error("Add another participant before sending");
-                    return;
+            <PlanShowcase
+              feature={pricedFeature}
+              signedIn={!signedOut}
+              onSignIn={() => openAccountMenu("signin")}
+            />
+            <Show when={pricedFeature === null}>
+              {empty ? (
+                <CircleEmptyState
+                  filter={filter}
+                  organization={hasTeam}
+                  onCreateGroup={() =>
+                    planIncludes(viewerPlan, "groups")
+                      ? openGroupManager(null)
+                      : openPanel("groups")
                   }
-                  setSendOptionsOpen(true);
-                }}
-                onShowGroupItems={(group) => {
-                  setActiveGroupId(group.id);
-                  setShowShared(true);
-                  setSendOptionsOpen(false);
-                }}
-                onManageGroup={(group) => setManageGroupId(group.id)}
-              />
-            )}
+                  onSignIn={() => openAccountMenu("signin")}
+                />
+              ) : (
+                <PeerCarousel
+                  key={filter}
+                  peers={visiblePeers}
+                  groups={visibleGroups}
+                  selectedId={peerHistoryId}
+                  selectedGroupId={groupId ?? null}
+                  disabled={sending}
+                  onSelect={(peer) => {
+                    setActiveGroupId(null);
+                    onSelectPeer(peer);
+                  }}
+                  onSend={() => {
+                    setShowShared(false);
+                    setSendOptionsOpen(true);
+                  }}
+                  onShowItems={() => setShowShared(true)}
+                  onSavePeer={savePeer}
+                  onRemovePeer={removePeer}
+                  onSendGroup={(group) => {
+                    setActiveGroupId(group.id);
+                    setShowShared(false);
+                    if (
+                      !group.members.some((member) => member.id !== self.id)
+                    ) {
+                      island.error("Add another participant before sending");
+                      return;
+                    }
+                    setSendOptionsOpen(true);
+                  }}
+                  onShowGroupItems={(group) => {
+                    setActiveGroupId(group.id);
+                    setShowShared(true);
+                    setSendOptionsOpen(false);
+                  }}
+                  onManageGroup={(group) => setManageGroupId(group.id)}
+                />
+              )}
+            </Show>
           </div>
           {showHistory || sending || showCarouselHint ? (
             <div className="relative mx-auto flex w-full max-w-sm shrink-0 flex-col gap-4 pt-4 pb-6 sm:pb-8">
@@ -425,7 +552,10 @@ export function ShareApp({
                 </p>
               ) : null}
               {sending ? (
-                <SendingProgress progress={progress} phase={phase} />
+                <SendingProgress
+                  progress={progress}
+                  fileProgress={fileProgress}
+                />
               ) : null}
             </div>
           ) : null}
@@ -435,60 +565,57 @@ export function ShareApp({
           onClose={() => setSendOptionsOpen(false)}
           onChoose={chooseAction}
         />
-        <GroupManageModal
-          group={managedGroup ?? null}
-          creating={creatingGroup}
-          peers={peers}
-          selfId={self.id}
-          token={token}
-          refresh={refreshGroups}
-          onClose={() => {
-            setCreatingGroup(false);
-            setManageGroupId(null);
-          }}
-          onCreated={(group) => {
-            setCreatingGroup(false);
-            setManageGroupId(group.id);
-          }}
-          onRemoved={() => {
-            if (activeGroupId === manageGroupId) {
-              setActiveGroupId(null);
-            }
-            setManageGroupId(null);
+        <Suspense fallback={null}>
+          <GroupManageModal
+            group={managedGroup ?? null}
+            creating={creatingGroup}
+            peers={peers}
+            selfId={self.id}
+            token={token}
+            refresh={refreshGroups}
+            onClose={() => {
+              setCreatingGroup(false);
+              setManageGroupId(null);
+            }}
+            onCreated={(group) => {
+              setCreatingGroup(false);
+              setManageGroupId(group.id);
+            }}
+            onRemoved={() => {
+              if (activeGroupId === manageGroupId) {
+                setActiveGroupId(null);
+              }
+              setManageGroupId(null);
+            }}
+          />
+        </Suspense>
+        <ShareComposers
+          targetId={targetId}
+          targetName={targetName}
+          shared={shared}
+          pendingFiles={pendingFiles}
+          fileComposerOpen={fileComposerOpen}
+          composeText={composeText}
+          sending={sending}
+          progress={progress}
+          fileProgress={fileProgress}
+          onCancel={cancel}
+          onSendFiles={sendFiles}
+          onSendText={sendText}
+          onComposeTextChange={setComposeText}
+          onFileComposerClose={() => {
+            setFileComposerOpen(false);
+            setPendingFiles([]);
           }}
         />
-        {fileComposerOpen ? (
-          <FileComposer
-            key={`files-${targetId}`}
-            files={pendingFiles}
-            sending={sending}
-            onCancel={cancel}
-            progress={progress}
-            phase={phase}
-            onClose={() => {
-              setFileComposerOpen(false);
-              setPendingFiles([]);
-            }}
-            onSend={sendFiles}
-          />
-        ) : null}
-        {targetId ? (
-          <TextComposer
-            key={`text-${targetId}`}
-            open={composeText}
-            onOpenChange={setComposeText}
-            peerName={targetName ?? "Device"}
-            sending={sending}
-            onSend={sendText}
-          />
-        ) : null}
       </div>
+      <SharedPayloadIsland waiting={shared.waiting} />
       <AppDock actions={dockActions} />
       <MorphingModal
         viewId={activePanel}
         onClose={closePanel}
         placement="bottom"
-        className={activePanel ? panelClassNames[activePanel] : undefined}
+        className={modalClassName(activePanel, lockedFeature)}
       >
         {activePanel ? (
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Swallows file drops so they don't reach the page's drop zone.
@@ -497,7 +624,11 @@ export function ShareApp({
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- A native <dialog> stays hidden unless opened imperatively; MorphingModal drives this panel.
             role="dialog"
             aria-modal="true"
-            aria-label={panelLabels[activePanel]}
+            aria-label={
+              lockedFeature
+                ? `${FEATURE_COPY[lockedFeature].name}: plan needed`
+                : panelLabels[activePanel]
+            }
             tabIndex={-1}
             className="outline-none"
             onDragOver={(event) => {
@@ -509,23 +640,50 @@ export function ShareApp({
               event.stopPropagation();
             }}
           >
-            <SharePanelBody
-              panel={activePanel}
-              groups={groups}
-              groupsLoading={groupsLoading}
-              groupsError={groupsError}
-              sending={sending}
-              statsLink={statsLink}
-              statsOrigin={statsOrigin}
-              savingPeerId={savingPeerId}
-              token={token}
-              onOpenGroupManager={openGroupManager}
-              onStatsLink={setStatsLink}
-              onStatsOrigin={setStatsOrigin}
-              onLinkBusyChange={setLinkBusy}
-              onPanelChange={setActivePanel}
-              onClose={closePanel}
-            />
+            {lockedFeature ? (
+              <PlanGate
+                feature={lockedFeature}
+                signedIn={!signedOut}
+                onClose={
+                  activePanel === "link-page" && !signedOut
+                    ? () => setActivePanel("link")
+                    : closePanel
+                }
+                existing={
+                  existing
+                    ? {
+                        label: existing,
+                        onOpen: () =>
+                          lockedFeature === "link"
+                            ? setActivePanel("history")
+                            : setManagedFeature(lockedFeature),
+                      }
+                    : null
+                }
+                onSignIn={() => {
+                  closePanel();
+                  openAccountMenu("signin");
+                }}
+              />
+            ) : (
+              <SharePanelBody
+                panel={activePanel}
+                groups={groups}
+                groupsLoading={groupsLoading}
+                groupsError={groupsError}
+                sending={sending}
+                statsLink={statsLink}
+                statsOrigin={statsOrigin}
+                savingPeerId={savingPeerId}
+                token={token}
+                onOpenGroupManager={openGroupManager}
+                onStatsLink={setStatsLink}
+                onStatsOrigin={setStatsOrigin}
+                onLinkBusyChange={setLinkBusy}
+                onPanelChange={setActivePanel}
+                onClose={closePanel}
+              />
+            )}
           </div>
         ) : null}
       </MorphingModal>
@@ -533,11 +691,68 @@ export function ShareApp({
   );
 }
 
-/** Enterprise accounts and team members get the Team panel in the dock. */
+function Show({ when, children }: { when: boolean; children: ReactNode }) {
+  return when ? children : null;
+}
+
+function viewerPlanOf(
+  account: AccountSession | null,
+  unavailable: boolean
+): PlanId | null | undefined {
+  if (account) {
+    return account.user?.effective_plan ?? null;
+  }
+  return unavailable ? null : undefined;
+}
+
+function lockedPanelFeature(
+  panel: SharePanel | null,
+  plan: PlanId | null | undefined,
+  managed: GatedFeature | null
+): GatedFeature | null {
+  const feature = panel ? panelFeatures[panel] : null;
+  const open =
+    !feature ||
+    feature === managed ||
+    plan === undefined ||
+    planIncludes(plan, feature);
+  return open ? null : feature;
+}
+
+function existingBehindLock(
+  feature: GatedFeature | null,
+  signedOut: boolean,
+  counts: { devices: number; groups: number }
+): string | null {
+  if (signedOut) {
+    return null;
+  }
+  if (feature === "link") {
+    return "Links you already made";
+  }
+  if (feature === "groups" && counts.groups > 0) {
+    return "Groups you’re already in";
+  }
+  if (feature === "devices" && counts.devices > 0) {
+    return "Devices you already saved";
+  }
+  return null;
+}
+
+function modalClassName(
+  panel: SharePanel | null,
+  lockedFeature: GatedFeature | null
+) {
+  if (!panel) {
+    return;
+  }
+  return lockedFeature ? LOCKED_PANEL_CLASS : panelClassNames[panel];
+}
+
 function useHasTeam() {
   const { session } = useAccountSession();
   const user = session?.user;
-  return Boolean(user?.team || user?.plan === "enterprise");
+  return Boolean(user?.team || planHasTeams(user?.plan));
 }
 
 function shareDockActions(
@@ -545,7 +760,6 @@ function shareDockActions(
   statsOrigin: StatsOrigin,
   hasTeam: boolean
 ) {
-  // Link activity belongs to whichever panel opened it.
   const current =
     activePanel === "link-stats" && statsOrigin === "dashboard"
       ? "dashboard"
@@ -581,10 +795,6 @@ function isLinkPanel(panel: SharePanel | null) {
   return LINK_PANELS.has(panel);
 }
 
-/**
- * The carousel's tab and what it shows. The tab stays unset until the viewer
- * picks one, so until then it follows the selection.
- */
 function useCircleFilter(
   peers: Peer[],
   groups: DeviceGroup[],
@@ -611,17 +821,12 @@ function useCircleFilter(
   };
 }
 
-/** Chooses which circles the carousel shows. */
 function CircleSwitch({
   filter,
   organization,
   onFilterChange,
 }: {
   filter: CircleFilter;
-  /**
-   * Enterprise accounts see everyone else's devices as their organization;
-   * everyone else sees the devices on their network.
-   */
   organization: boolean;
   onFilterChange: (filter: CircleFilter) => void;
 }) {
@@ -715,10 +920,6 @@ function availabilityLabel(connected: boolean, count: number) {
   return `${count} ${count === 1 ? "device" : "devices"} available`;
 }
 
-/**
- * Who the next send goes to: the selected group, otherwise the selected
- * device, plus which parts of the space that selection shows.
- */
 function shareSelection({
   selected,
   activeGroup,
@@ -763,6 +964,8 @@ function shareSelection({
 }
 
 function ShareBackdrop({ light }: { light: boolean }) {
+  const maxPixelCount = useBackdropPixels();
+
   return (
     <div
       aria-hidden="true"
@@ -773,6 +976,7 @@ function ShareBackdrop({ light }: { light: boolean }) {
         colorBack={light ? "#ffffff" : "#0a0a0a"}
         colorFront={light ? "#0a0a0a" : "#ffffff"}
         colorMid="#47a6ff"
+        maxPixelCount={maxPixelCount}
         speed={0.4}
         variant={SHARE_BACKGROUND_SHADER}
       />
@@ -790,15 +994,15 @@ function DeviceBadge({ self, connected }: { self: Peer; connected: boolean }) {
           size="sm"
           aria-label={`This device: ${self.display_name}, ${connected ? "connected" : "disconnected"}. Show device details`}
         >
-          <Monitor className="size-4" />
-          <span className="max-w-32 truncate">{self.display_name}</span>
-          <span
-            aria-hidden="true"
+          <PulseDot
+            pulse={connected}
             className={cn(
-              "size-2 shrink-0 rounded-full",
-              connected ? "bg-success" : "bg-destructive"
+              "[--sonar-scale:3.5]",
+              connected ? "text-success" : "text-destructive"
             )}
           />
+          <span className="max-w-32 truncate">{self.display_name}</span>
+          <Monitor className="size-4" />
         </Button>
       </MorphPopoverTrigger>
       <MorphPopoverContent
@@ -915,13 +1119,18 @@ function SharePanelBody({
   onPanelChange: (panel: SharePanel) => void;
   onClose: () => void;
 }) {
+  const { session } = useAccountSession();
+  const customizeLocked = !planIncludes(
+    session?.user?.effective_plan,
+    "customization"
+  );
   const openStats = (link: ShortLink, origin: StatsOrigin) => {
     onStatsLink(link);
     onStatsOrigin(origin);
     onPanelChange("link-stats");
   };
   return (
-    <>
+    <Suspense fallback={<Loader label="Loading" variant="dots" />}>
       {panel === "dashboard" ? (
         <DashboardPanel
           onOpenLink={(link) => openStats(link, "dashboard")}
@@ -943,12 +1152,15 @@ function SharePanelBody({
       ) : null}
       {panel === "team" ? <TeamPanel /> : null}
       {panel === "link" ? (
-        <CreateLinkPanel
-          onBusyChange={onLinkBusyChange}
-          onClose={onClose}
-          onViewHistory={() => onPanelChange("history")}
-          onCustomizePage={() => onPanelChange("link-page")}
-        />
+        <SaveDeviceForLinks>
+          <CreateLinkPanel
+            onBusyChange={onLinkBusyChange}
+            onClose={onClose}
+            onViewHistory={() => onPanelChange("history")}
+            onCustomizePage={() => onPanelChange("link-page")}
+            customizeLocked={customizeLocked}
+          />
+        </SaveDeviceForLinks>
       ) : null}
       {panel === "link-page" ? (
         <LinkPageEditor onBack={() => onPanelChange("link")} />
@@ -980,7 +1192,7 @@ function SharePanelBody({
           />
         </div>
       ) : null}
-    </>
+    </Suspense>
   );
 }
 
@@ -999,11 +1211,17 @@ function findSelectedPeer(peers: Peer[], peerId?: string, peerName?: string) {
 
 function SendingProgress({
   progress,
-  phase,
+  fileProgress,
 }: {
   progress: number | null;
-  phase: string;
+  fileProgress: ReadonlyMap<File, FileSendProgress>;
 }) {
+  const statuses = [...fileProgress.values()];
+  const sent = statuses.filter((file) => file.status === "sent").length;
+  const label =
+    statuses.length > 1
+      ? `Sent ${sent} of ${statuses.length} files`
+      : "Sending file";
   return (
     <output
       aria-live="polite"
@@ -1012,7 +1230,7 @@ function SendingProgress({
       <span className="text-xs">
         {progress === null
           ? "Sending…"
-          : `${phase} · ${Math.round(progress * 100)}%`}
+          : `${label} · ${Math.round(progress * 100)}%`}
       </span>
       {progress === null ? null : (
         <progress
@@ -1023,5 +1241,77 @@ function SendingProgress({
         />
       )}
     </output>
+  );
+}
+
+type SendTransfers = ReturnType<typeof useSendTransfers>;
+
+function ShareComposers({
+  targetId,
+  targetName,
+  shared,
+  pendingFiles,
+  fileComposerOpen,
+  composeText,
+  sending,
+  progress,
+  fileProgress,
+  onCancel,
+  onSendFiles,
+  onSendText,
+  onComposeTextChange,
+  onFileComposerClose,
+}: {
+  targetId: string | null | undefined;
+  targetName: string | null | undefined;
+  shared: ReturnType<typeof useSharedPayload>;
+  pendingFiles: File[];
+  fileComposerOpen: boolean;
+  composeText: boolean;
+  sending: boolean;
+  progress: SendTransfers["progress"];
+  fileProgress: SendTransfers["fileProgress"];
+  onCancel: () => void;
+  onSendFiles: SendTransfers["sendFiles"];
+  onSendText: SendTransfers["sendText"];
+  onComposeTextChange: (open: boolean) => void;
+  onFileComposerClose: () => void;
+}) {
+  const sharedFiles = shared.files;
+  const sharedText = shared.text;
+  return (
+    <>
+      {fileComposerOpen || sharedFiles ? (
+        <FileComposer
+          key={`files-${targetId}`}
+          files={sharedFiles ?? pendingFiles}
+          sending={sending}
+          onCancel={onCancel}
+          progress={progress}
+          fileProgress={fileProgress}
+          onClose={() => {
+            clearSharedPayload();
+            onFileComposerClose();
+          }}
+          onSend={onSendFiles}
+        />
+      ) : null}
+      {targetId ? (
+        <TextComposer
+          key={`text-${targetId}-${sharedText === null ? "own" : "shared"}`}
+          initialText={sharedText ?? undefined}
+          open={composeText || sharedText !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              clearSharedPayload();
+            }
+            onComposeTextChange(open);
+          }}
+          peerName={targetName ?? "Device"}
+          sending={sending}
+          onSend={onSendText}
+        />
+      ) : null}
+    </>
   );
 }
