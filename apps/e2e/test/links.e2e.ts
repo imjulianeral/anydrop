@@ -51,7 +51,12 @@ describe("links", { tags: ["links"] }, () => {
 
       await prompt.getByRole("button", "Save this device").tap();
       await expect(prompt).toBeHidden();
-      await screen.getByRole("button", "Shorten URL").tap();
+      const linkTypes = screen
+        .getByRole("region", "Create a link")
+        .getByRole("group", "Link type");
+      await linkTypes.waitFor();
+      await linkTypes.getByRole("button", "Shorten URL").tap();
+      await linkTypes.waitFor({ state: "hidden" });
       await screen
         .getByRole("textbox", "Destination URL")
         .fill(`${webUrl}/about`);
