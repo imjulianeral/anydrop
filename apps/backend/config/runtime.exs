@@ -58,6 +58,8 @@ r2 = %{
   region: System.get_env("R2_REGION", "auto")
 }
 
+creem_api_key = unwrap_redacted.(System.get_env("CREEM_API_KEY"))
+
 alchemy_dev? = System.get_env("ALCHEMY_DEV") in ~w(true 1)
 
 if config_env() == :prod and not alchemy_dev? do
@@ -65,6 +67,10 @@ if config_env() == :prod and not alchemy_dev? do
     unless is_binary(r2[key]) and r2[key] != "" do
       raise "R2_#{key |> Atom.to_string() |> String.upcase()} is required in production"
     end
+  end
+
+  unless is_binary(creem_api_key) and creem_api_key != "" do
+    raise "CREEM_API_KEY is required in production"
   end
 end
 
@@ -86,7 +92,7 @@ config :phemera,
     if(config_env() == :test,
       do: %{},
       else: %{
-        api_key: unwrap_redacted.(System.get_env("CREEM_API_KEY")),
+        api_key: creem_api_key,
         api_url: System.get_env("CREEM_API_URL"),
         products:
           case System.get_env("CREEM_PRODUCTS") do

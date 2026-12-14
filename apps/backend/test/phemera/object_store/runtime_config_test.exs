@@ -14,7 +14,8 @@ defmodule Phemera.ObjectStore.RuntimeConfigTest do
     env =
       Map.merge(@r2_env, %{
         "DATABASE_URL" => "postgresql://postgres:postgres@localhost/phemera_test",
-        "SECRET_KEY_BASE" => String.duplicate("a", 64)
+        "SECRET_KEY_BASE" => String.duplicate("a", 64),
+        "CREEM_API_KEY" => "test-creem-key"
       })
 
     original =
@@ -86,6 +87,34 @@ defmodule Phemera.ObjectStore.RuntimeConfigTest do
     assert is_nil(config.secret_access_key)
     assert is_nil(config.bucket)
     assert is_nil(config.endpoint)
+  end
+
+  test "production receives the Creem API key" do
+    assert read_creem(:prod).api_key == "test-creem-key"
+  end
+
+  test "production rejects a missing or empty Creem API key" do
+    for value <- [nil, ""] do
+      System.put_env(%{"CREEM_API_KEY" => value})
+
+      assert_raise RuntimeError, "CREEM_API_KEY is required in production", fn ->
+        read_creem(:prod)
+      end
+    end
+  end
+
+  test "alchemy dev production runs billing in local mode without a Creem API key" do
+    System.delete_env("CREEM_API_KEY")
+    System.put_env("ALCHEMY_DEV", "true")
+
+    assert read_creem(:prod).api_key in [nil, ""]
+  end
+
+  defp read_creem(env) do
+    @runtime_config
+    |> Config.Reader.read!(env: env, target: :host)
+    |> Keyword.fetch!(:phemera)
+    |> Keyword.fetch!(:creem)
   end
 
   defp read_config(env) do

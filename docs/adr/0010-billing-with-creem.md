@@ -77,7 +77,7 @@ Each entry names the file and the code it applies to, so it stays findable as li
 
 ### `apps/backend/config/runtime.exs`
 
-- **`creem:`**: Creem billing. Without an API key (and always in tests) checkout grants plans locally. CREEM_PRODUCTS is JSON from infra/billing.ts, such as {"pro_month": "prod_..."}. CREEM_API_URL picks the test or live API; a `creem_test_` key implies the test API when it's empty.
+- **`creem:`**: Creem billing. Without an API key (and always in tests) checkout grants plans locally. CREEM_PRODUCTS is JSON from infra/billing.ts, such as {"pro_month": "prod_..."}. CREEM_API_URL picks the test or live API; a `creem_test_` key implies the test API when it's empty. Production outside `ALCHEMY_DEV` refuses to boot without `CREEM_API_KEY`, so a lost secret can't turn on local mode and grant plans for free.
 
 ### `apps/backend/lib/phemera/auth.ex`
 
