@@ -46,6 +46,7 @@ export function LargeSecretContent({
   const operation = useRef<AbortController | null>(null);
   const unlockedPassword = useRef("");
   const downloadUrl = useRef("");
+  const metadataRequested = useRef(false);
   const supported = supportsSecretSave();
 
   useEffect(
@@ -142,6 +143,18 @@ export function LargeSecretContent({
     },
     [item, supported, info, secret, masterKey, password]
   );
+
+  useEffect(() => {
+    if (
+      !needsPassword &&
+      supported &&
+      masterKey &&
+      !metadataRequested.current
+    ) {
+      metadataRequested.current = true;
+      void process(false);
+    }
+  }, [masterKey, needsPassword, process, supported]);
 
   return (
     <form

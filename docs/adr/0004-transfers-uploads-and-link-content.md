@@ -38,6 +38,7 @@ Each entry names the file and the code it applies to, so it stays findable as li
 ### `apps/web/src/components/large-secret-content.tsx`
 
 - **`handle`**: The picker must run in the click handler, before other asynchronous work.
+- **`metadataRequested`**: Password-free Secrets read their metadata on mount, so the picker opens with the real filename. The read is free on links (see `short_link_controller.ex`) and on device transfers (they count only with `save=1`).
 
 ### `apps/web/src/components/secret-content.tsx`
 
