@@ -190,4 +190,46 @@ defmodule PhemeraWeb.ShortLinkPasswordTest do
     assert conn |> get(download) |> redirected_to() =~ "/api/v1/local_blobs/"
     assert Repo.get!(ShortLink, code).download_count == 1
   end
+
+  test "stops password guesses from one network after ten attempts", %{conn: conn, token: token} do
+    code = create_protected_link(conn, token)
+
+    for _attempt <- 1..10 do
+      assert conn |> unlock(code, "wrong password") |> json_response(401)
+    end
+
+    blocked = unlock(conn, code, @password)
+
+    assert json_response(blocked, 429)["error"] ==
+             "Too many attempts. Wait a few minutes and try again."
+
+    assert Repo.get!(ShortLink, code).view_count == 0
+  end
+
+  test "a correct password clears the network's failed attempts", %{conn: conn, token: token} do
+    code = create_protected_link(conn, token)
+
+    for _round <- 1..2 do
+      for _attempt <- 1..9 do
+        assert conn |> unlock(code, "wrong password") |> json_response(401)
+      end
+
+      assert conn |> unlock(code, @password) |> json_response(200)
+    end
+  end
+
+  defp create_protected_link(conn, token) do
+    conn
+    |> put_req_header("authorization", "Bearer #{token}")
+    |> post("/api/v1/short_links", %{
+      "url" => "https://example.com/private",
+      "password" => @password
+    })
+    |> json_response(201)
+    |> get_in(["short_link", "code"])
+  end
+
+  defp unlock(conn, code, password) do
+    post(conn, "/api/v1/short_links/#{code}/unlock", %{"password" => password})
+  end
 end

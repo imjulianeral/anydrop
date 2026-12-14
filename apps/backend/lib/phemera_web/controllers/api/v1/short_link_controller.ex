@@ -80,7 +80,12 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
     password = params |> Map.get("password", "") |> to_string()
 
     with {:ok, _link} <- live_link_here(conn, code) do
-      case Sharing.unlock_short_link(code, password, visit(conn, params)) do
+      case Sharing.unlock_short_link(
+             code,
+             password,
+             Phemera.Rooms.connecting_ip(conn),
+             visit(conn, params)
+           ) do
         {:ok, link} ->
           json(conn, %{short_link: public_json(link)})
 
@@ -92,6 +97,13 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
 
         {:error, :not_protected} ->
           ControllerHelpers.error(conn, :unprocessable_entity, "this link has no password")
+
+        {:error, :rate_limited} ->
+          ControllerHelpers.error(
+            conn,
+            :too_many_requests,
+            "Too many attempts. Wait a few minutes and try again."
+          )
       end
     else
       error -> not_found(conn, error)

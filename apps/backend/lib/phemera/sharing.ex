@@ -6,6 +6,7 @@ defmodule Phemera.Sharing do
   alias Phemera.Accounts
   alias Phemera.Accounts.Device
   alias Phemera.Audience
+  alias Phemera.Auth.Throttle
   alias Phemera.CustomDomains
   alias Phemera.Moderation
   alias Phemera.ObjectStore
@@ -25,6 +26,9 @@ defmodule Phemera.Sharing do
   @download_token_salt "short-link-download"
   @download_token_max_age 604_800
   @hidden_statuses ~w(expired failed blocked)
+  @unlock_window_seconds 15 * 60
+  @unlock_attempts_per_network 10
+  @unlock_attempts_per_link 50
 
   @spec list_transfers(Device.t(), String.t()) :: [Transfer.t()]
   def list_transfers(device, peer_id) do
@@ -367,15 +371,30 @@ defmodule Phemera.Sharing do
     |> Map.put(:action, :insert)
   end
 
-  @spec unlock_short_link(String.t(), term(), Audience.Visit.t() | nil) ::
-          {:ok, ShortLink.t()} | {:error, :not_found | :invalid_password | :not_protected}
-  def unlock_short_link(code, password, visit \\ nil) do
+  @spec unlock_short_link(String.t(), term(), String.t(), Audience.Visit.t() | nil) ::
+          {:ok, ShortLink.t()}
+          | {:error, :not_found | :invalid_password | :not_protected | :rate_limited}
+  def unlock_short_link(code, password, network, visit \\ nil) do
     case get_live_short_link(code) do
       %ShortLink{password_verifier: verifier} = link when is_binary(verifier) ->
-        if LinkPassword.verify(password, verifier) do
-          consume_short_link(link.code, "view", visit)
-        else
-          {:error, :invalid_password}
+        with :ok <-
+               Throttle.hit(
+                 "unlock:" <> network,
+                 @unlock_attempts_per_network,
+                 @unlock_window_seconds
+               ),
+             :ok <-
+               Throttle.hit(
+                 "unlock_link:" <> link.code,
+                 @unlock_attempts_per_link,
+                 @unlock_window_seconds
+               ) do
+          if LinkPassword.verify(password, verifier) do
+            Throttle.reset("unlock:" <> network)
+            consume_short_link(link.code, "view", visit)
+          else
+            {:error, :invalid_password}
+          end
         end
 
       nil ->
