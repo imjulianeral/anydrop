@@ -83,6 +83,7 @@ Each entry names the file and the code it applies to, so it stays findable as li
 ### `apps/backend/lib/phemera/object_store/multipart.ex`
 
 - **`case verify_object(transfer, parts) do`**: A lost completion response can leave the object complete in R2. HEAD also checks the declared size before the transfer becomes visible.
+- **`presign_part`**: Each part URL signs `content-length` for that part's exact size (`part_bytes/2`: `upload_part_size`, or the remainder for the last part), for the same reason single uploads sign it: the size the plan was charged for is the size R2 will store. The browser splits parts with the same formula and sets `Content-Length` itself, so the returned headers stay empty.
 
 ### `apps/backend/lib/phemera/uploads.ex`
 

@@ -113,7 +113,7 @@ defmodule PhemeraWeb.MultipartUploadTest do
     query = target.url |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
     assert query["uploadId"] == "upload+/="
     assert query["partNumber"] == "5"
-    assert query["X-Amz-SignedHeaders"] == "host"
+    assert query["X-Amz-SignedHeaders"] == "content-length;host"
     assert target.headers == %{}
 
     for number <- [0, 6, -1, "1", nil],
@@ -151,6 +151,17 @@ defmodule PhemeraWeb.MultipartUploadTest do
     assert Keyword.has_key?(changeset.errors, :byte_size)
   end
 
+  test "signs each part for its exact length, with the remainder in the last part", %{
+    transfer: transfer
+  } do
+    assert Multipart.part_count(transfer) == 5
+
+    for number <- 1..4,
+        do: assert(Multipart.part_bytes(transfer, number) == @part_size)
+
+    assert Multipart.part_bytes(transfer, 5) == 1
+  end
+
   test "grows parts at the 10,000-part boundary and signs the final part of a maximum-size file",
        %{
          sender: sender
@@ -170,6 +181,8 @@ defmodule PhemeraWeb.MultipartUploadTest do
 
     transfer = transfer |> Ecto.Changeset.change(upload_id: "large-upload") |> Repo.update!()
     assert Multipart.part_count(transfer) == 9996
+    assert Multipart.part_bytes(transfer, 1) == 524 * 1024 * 1024
+    assert Multipart.part_bytes(transfer, 9996) == @max_bytes - 9995 * 524 * 1024 * 1024
     assert {:ok, target} = Uploads.part(sender, transfer.id, 9996)
     assert target.url =~ "partNumber=9996"
     assert {:error, :invalid_parts} = Uploads.part(sender, transfer.id, 9997)

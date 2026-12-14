@@ -24,6 +24,10 @@ defmodule Phemera.ObjectStore.Multipart do
   def part_count(transfer),
     do: div(transfer.byte_size + transfer.upload_part_size - 1, transfer.upload_part_size)
 
+  def part_bytes(transfer, number) do
+    min(transfer.upload_part_size, transfer.byte_size - (number - 1) * transfer.upload_part_size)
+  end
+
   def start(transfer) do
     with {:ok, %{body: body}} <-
            request(:post, transfer.r2_key,
@@ -42,7 +46,8 @@ defmodule Phemera.ObjectStore.Multipart do
          %{
            url:
              Signer.presign(config, :put, transfer.r2_key,
-               query: [{"uploadId", transfer.upload_id}, {"partNumber", to_string(number)}]
+               query: [{"uploadId", transfer.upload_id}, {"partNumber", to_string(number)}],
+               headers: [{"content-length", Integer.to_string(part_bytes(transfer, number))}]
              ),
            headers: %{}
          }}
