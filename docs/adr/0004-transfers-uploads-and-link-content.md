@@ -94,6 +94,10 @@ Each entry names the file and the code it applies to, so it stays findable as li
 
 - **`conn`**: Stored files are ciphertext the app decrypts, never pages to render.
 
+### `apps/backend/lib/phemera_web/controllers/api/v1/short_link_controller.ex`
+
+- **`metadata_range`**: A `Range: bytes=0-N` request with N below 8192 is a metadata read: the API returns those bytes itself (206) and counts nothing. Any other request is a counted download redirected to R2. The window holds the browser's 4,149-byte metadata read with room to grow, and is too small to download a file through.
+
 ## Consequences
 
 Changing any of the code above means revisiting the matching decision here. If a decision no longer holds, amend this ADR in the same change, or supersede it with a new one.

@@ -405,6 +405,14 @@ defmodule Phemera.Sharing do
     end
   end
 
+  @doc "The stored file behind a live link, without counting a download."
+  @spec short_link_file(ShortLink.t()) :: {:ok, Transfer.t()} | {:error, :not_found}
+  def short_link_file(%ShortLink{transfer: %Transfer{} = transfer}) do
+    if downloadable?(transfer), do: {:ok, transfer}, else: {:error, :not_found}
+  end
+
+  def short_link_file(_link), do: {:error, :not_found}
+
   @spec short_link_download_allowed?(ShortLink.t(), term()) :: boolean()
   def short_link_download_allowed?(%ShortLink{password_verifier: nil}, _token), do: true
 

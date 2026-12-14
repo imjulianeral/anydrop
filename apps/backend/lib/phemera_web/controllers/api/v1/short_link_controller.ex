@@ -3,7 +3,10 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
 
   alias Phemera.CustomDomains
   alias Phemera.LinkDesigns
+  alias Phemera.ObjectStore
   alias Phemera.Sharing
+
+  @metadata_range_bytes 8192
 
   def index(conn, _params) do
     device = conn.assigns.current_device
@@ -113,16 +116,12 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
   def download(conn, %{"id" => code} = params) do
     case live_link_here(conn, code) do
       {:ok, link} ->
-        if Sharing.short_link_download_allowed?(link, Map.get(params, "token")) do
-          case Sharing.consume_short_link(code, "download") do
-            {:ok, %{transfer: %{r2_key: key, filename: filename}}} ->
-              redirect_to_object(conn, Phemera.ObjectStore.presign_get(key, filename: filename))
+        allowed = Sharing.short_link_download_allowed?(link, Map.get(params, "token"))
 
-            _missing ->
-              ControllerHelpers.error(conn, :not_found, "not found")
-          end
-        else
-          ControllerHelpers.error(conn, :unauthorized, "password required")
+        case {allowed, metadata_range(conn)} do
+          {false, _range} -> ControllerHelpers.error(conn, :unauthorized, "password required")
+          {true, nil} -> counted_download(conn, code)
+          {true, bytes} -> send_metadata(conn, link, bytes)
         end
 
       error ->
@@ -155,6 +154,38 @@ defmodule PhemeraWeb.Api.V1.ShortLinkController do
     link
     |> Sharing.short_link_json(opts)
     |> Map.put(:design, design && LinkDesigns.json(design))
+  end
+
+  defp counted_download(conn, code) do
+    case Sharing.consume_short_link(code, "download") do
+      {:ok, %{transfer: %{r2_key: key, filename: filename}}} ->
+        redirect_to_object(conn, ObjectStore.presign_get(key, filename: filename))
+
+      _missing ->
+        ControllerHelpers.error(conn, :not_found, "not found")
+    end
+  end
+
+  defp metadata_range(conn) do
+    with ["bytes=0-" <> last] <- get_req_header(conn, "range"),
+         {last, ""} when last >= 0 and last < @metadata_range_bytes <- Integer.parse(last) do
+      last + 1
+    else
+      _other -> nil
+    end
+  end
+
+  defp send_metadata(conn, link, bytes) do
+    with {:ok, transfer} <- Sharing.short_link_file(link),
+         {:ok, data} when byte_size(data) > 0 <- ObjectStore.read_prefix(transfer.r2_key, bytes) do
+      conn
+      |> put_resp_content_type("application/octet-stream", nil)
+      |> put_resp_header("cache-control", "no-store")
+      |> put_resp_header("content-range", "bytes 0-#{byte_size(data) - 1}/#{transfer.byte_size}")
+      |> send_resp(206, data)
+    else
+      _missing -> ControllerHelpers.error(conn, :not_found, "not found")
+    end
   end
 
   defp redirect_to_object(conn, url) do

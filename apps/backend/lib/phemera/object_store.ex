@@ -153,6 +153,15 @@ defmodule Phemera.ObjectStore do
     end
   end
 
+  @doc "Reads the first `bytes` bytes of a stored object, such as an encrypted file's metadata."
+  @spec read_prefix(String.t(), pos_integer()) :: {:ok, binary()} | {:error, term()}
+  def read_prefix(key, bytes) when is_integer(bytes) and bytes > 0 do
+    case r2_config() do
+      {:ok, _config} -> read_remote_prefix(key, bytes)
+      :local -> read_local_prefix(key, bytes)
+    end
+  end
+
   @spec delete(String.t()) :: :ok
   def delete(key) do
     case r2_config() do
@@ -190,6 +199,46 @@ defmodule Phemera.ObjectStore do
       {:ok, path}
     else
       false -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  defp read_remote_prefix(key, bytes) do
+    request =
+      {String.to_charlist(presign_get(key)),
+       [{~c"range", String.to_charlist("bytes=0-#{bytes - 1}")}]}
+
+    case :httpc.request(:get, request, [connect_timeout: 5_000, timeout: 15_000],
+           body_format: :binary
+         ) do
+      {:ok, {{_version, status, _reason}, _headers, body}} when status in [200, 206] ->
+        {:ok, binary_part(body, 0, min(byte_size(body), bytes))}
+
+      {:ok, {{_version, 404, _reason}, _headers, _body}} ->
+        {:error, :not_found}
+
+      {:ok, {{_version, status, _reason}, _headers, _body}} ->
+        {:error, {:status, status}}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp read_local_prefix(key, bytes) do
+    with {:ok, path} <- local_path(key),
+         {:ok, file} <- File.open(path, [:read, :binary]) do
+      try do
+        case IO.binread(file, bytes) do
+          data when is_binary(data) -> {:ok, data}
+          :eof -> {:ok, ""}
+          {:error, reason} -> {:error, reason}
+        end
+      after
+        File.close(file)
+      end
+    else
+      {:error, :enoent} -> {:error, :not_found}
       error -> error
     end
   end
