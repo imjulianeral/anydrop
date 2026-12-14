@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createContext, useContext, useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
+import { TooltipGroup, useTooltipGroup } from "#/components/motion/tooltip.tsx";
 import { EASE_OUT, SPRING_LAYOUT } from "#/lib/ease.ts";
 import { useHoverCapable } from "#/lib/hooks/use-hover-capable.ts";
 import { cn } from "#/lib/utils.ts";
@@ -22,13 +23,25 @@ const DockContext = createContext<DockContextValue | null>(null);
 
 export interface DockProps {
   children: ReactNode;
+  /** Classes merged onto the root element. */
   className?: string;
   /** Size of each item in px. */
   size?: number;
 }
 
-export function Dock({ children, size = 44, className }: DockProps) {
+export function Dock(props: DockProps) {
+  // One tooltip for the whole dock: it follows the pointer from item to item
+  // and closes with the hover highlight, when the pointer leaves the dock.
+  return (
+    <TooltipGroup>
+      <DockBar {...props} />
+    </TooltipGroup>
+  );
+}
+
+function DockBar({ children, size = 44, className }: DockProps) {
   const id = useId();
+  const tooltips = useTooltipGroup();
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const canHover = useHoverCapable();
   const ctx = useMemo<DockContextValue>(
@@ -47,7 +60,10 @@ export function Dock({ children, size = 44, className }: DockProps) {
     <DockContext.Provider value={ctx}>
       <motion.div
         layoutRoot
-        onMouseLeave={() => setHoveredId(null)}
+        onMouseLeave={() => {
+          setHoveredId(null);
+          tooltips?.close();
+        }}
         className={cn(
           "border-border bg-card/80 inline-flex h-auto items-end gap-1.5 rounded-2xl border px-2 py-1 shadow-2xl backdrop-blur-xl",
           className
@@ -61,10 +77,13 @@ export function Dock({ children, size = 44, className }: DockProps) {
 
 export interface DockItemProps {
   children: ReactNode;
+  /** Classes merged onto the item element. */
   className?: string;
   /** When set, the item renders as a <button>. Omit when children carry their own link or button. */
   onClick?: () => void;
+  /** Moves the shared highlight pill to this item; sets `aria-pressed` on a button. */
   active?: boolean;
+  /** Accessible name for the button rendered when `onClick` is set. */
   "aria-label"?: string;
 }
 

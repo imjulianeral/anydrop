@@ -13,10 +13,12 @@ export interface ScrollRevealProps {
   y?: number;
   blur?: number;
   duration?: number;
+  /** Wait before the reveal starts, in seconds. Default: 0 */
   delay?: number;
   once?: boolean;
   amount?: "some" | "all" | number;
   root?: RefObject<Element | null>;
+  /** Classes merged onto the wrapper element. */
   className?: string;
 }
 

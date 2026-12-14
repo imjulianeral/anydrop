@@ -8,12 +8,21 @@ import {
   useReducedMotion,
 } from "motion/react";
 import type { AnimationPlaybackControls } from "motion/react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { EASE_OUT, SPRING_PANEL } from "#/lib/ease.ts";
+import { useMessages } from "#/lib/i18n.tsx";
 import { PresenceGate } from "#/lib/presence-gate.tsx";
+import { useScrollLock } from "#/lib/scroll-lock.ts";
 import { cn } from "#/lib/utils.ts";
+
+/** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
+export const morphingModalMessages = {
+  close: "Close modal",
+};
+
+export type MorphingModalMessages = typeof morphingModalMessages;
 
 export interface MorphingModalProps {
   /** Which view is currently shown. `null` closes the modal. */
@@ -23,6 +32,8 @@ export interface MorphingModalProps {
   /** "bottom" anchors to the viewport bottom (mobile-like). "center" centers vertically. */
   placement?: "bottom" | "center";
   className?: string;
+  /** Override any built-in string. */
+  labels?: Partial<MorphingModalMessages>;
 }
 
 export function MorphingModal({
@@ -31,23 +42,16 @@ export function MorphingModal({
   children,
   placement = "bottom",
   className,
+  labels,
 }: MorphingModalProps) {
+  const t = useMessages("morphingModal", morphingModalMessages, labels);
   const open = viewId !== null;
   const reduce = useReducedMotion();
   const offset = placement === "bottom" ? 40 : 20;
   const enterY = reduce ? 0 : offset;
   const enterScale = reduce ? 1 : 0.97;
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [open]);
+  useScrollLock(open);
 
   // Mounted only while open, and while open the chrome is two fixed siblings
   // rather than one wrapper: the backdrop spans the viewport edges but carries
@@ -63,10 +67,14 @@ export function MorphingModal({
           {({ gate }) => (
             <motion.button
               type="button"
-              aria-label="Close modal"
+              aria-label={t("close")}
+              tabIndex={-1}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+              exit={{
+                opacity: 0,
+                transition: { duration: 0.15, ease: EASE_OUT },
+              }}
               transition={{ duration: 0.2, ease: EASE_OUT }}
               {...gate}
               onClick={onClose}
@@ -104,7 +112,7 @@ export function MorphingModal({
                 {...gate}
                 className={cn(
                   // Views set their own max width; the transition morphs between them.
-                  "border-border bg-background pointer-events-auto relative w-full max-w-sm overflow-hidden rounded-3xl border shadow-2xl transition-[max-width] duration-300 ease-out will-change-transform motion-reduce:transition-none",
+                  "border-border bg-background pointer-events-auto relative w-full max-w-sm overflow-hidden rounded-2xl border shadow-2xl transition-[max-width] duration-300 ease-out will-change-transform outline-none motion-reduce:transition-none",
                   className
                 )}
               >
@@ -140,18 +148,26 @@ function AutoHeight({ children }: { children: ReactNode }) {
     if (!boxNode || !contentNode) {
       return;
     }
-    let first = true;
+    let previousHeight: number | null = null;
     let running: AnimationPlaybackControls | null = null;
     const observer = new ResizeObserver(([entry]) => {
       const height =
         entry?.borderBoxSize[0]?.blockSize ?? contentNode.offsetHeight;
+      if (height === previousHeight) {
+        return;
+      }
+      const first = previousHeight === null;
+      previousHeight = height;
       running?.stop();
       if (first || reduce) {
-        first = false;
         boxNode.style.height = `${height}px`;
         return;
       }
-      running = animate(boxNode, { height }, SPRING_PANEL);
+      running = animate(
+        boxNode,
+        { height },
+        { duration: 0.24, ease: EASE_OUT }
+      );
     });
     observer.observe(contentNode);
     return () => {
@@ -188,20 +204,15 @@ export function MorphingView({
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.div
           key={viewId}
-          initial={
-            reduce ? { opacity: 0 } : { opacity: 0, y: 8, filter: "blur(4px)" }
-          }
+          data-view={viewId}
+          initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
           animate={
             reduce
               ? { opacity: 1, transition: { duration: 0.18, ease: EASE_OUT } }
               : {
                   opacity: 1,
                   y: 0,
-                  filter: "blur(0px)",
                   transition: { duration: 0.24, ease: EASE_OUT },
-                  // A lingering blur(0px) keeps a filter layer over the whole
-                  // view, so later repaints inside it flicker.
-                  transitionEnd: { filter: "none" },
                 }
           }
           exit={
@@ -210,12 +221,13 @@ export function MorphingView({
               : {
                   opacity: 0,
                   y: -8,
-                  filter: "blur(4px)",
                   transition: { duration: 0.16, ease: EASE_OUT },
                 }
           }
         >
-          {children}
+          <PresenceGate>
+            {({ isPresent }) => <div inert={!isPresent}>{children}</div>}
+          </PresenceGate>
         </motion.div>
       </AnimatePresence>
     </div>

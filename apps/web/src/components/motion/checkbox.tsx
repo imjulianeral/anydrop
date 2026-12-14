@@ -3,24 +3,46 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId } from "react";
+import type { ReactNode } from "react";
 
 import { EASE_OUT, SPRING_PRESS } from "#/lib/ease.ts";
+import { useMessages } from "#/lib/i18n.tsx";
 import { cn } from "#/lib/utils.ts";
+
+/** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
+export const checkboxMessages = {
+  checked: "Selected",
+  indeterminate: "Partially selected",
+};
+
+export type CheckboxMessages = typeof checkboxMessages;
 
 const CHECK_PATH = "M5 13l4 4L19 7";
 const INDETERMINATE_PATH = "M6 12h12";
 
 export interface CheckboxProps {
+  /** Whether the box is checked. */
   checked: boolean;
+  /** Called with the new state when the box is toggled. */
   onCheckedChange: (checked: boolean) => void;
+  /** Blocks toggling and dims the control. */
   disabled?: boolean;
+  /** Shows a dash for a partly selected group. Announced as mixed. */
   indeterminate?: boolean;
+  /** Visible text beside the box, also its accessible name. */
   label?: string;
+  /** Supporting text under the label, announced as the description rather than the name. */
+  description?: string;
+  /** Classes merged onto the root label element. */
   className?: string;
+  /** Id for the checkbox button. Generated when omitted. */
   id?: string;
+  /** Accessible name when there is no visible label. */
   "aria-label"?: string;
   /** Associates an external message (e.g. a form error) with the control. */
   "aria-describedby"?: string;
+  /** Override any built-in string. */
+  labels?: Partial<CheckboxMessages>;
 }
 
 export function Checkbox({
@@ -29,21 +51,31 @@ export function Checkbox({
   disabled,
   indeterminate,
   label,
+  description,
   className,
   id: idProp,
   "aria-label": ariaLabel,
   "aria-describedby": ariaDescribedBy,
+  labels,
 }: CheckboxProps) {
+  const t = useMessages("checkbox", checkboxMessages, labels);
   const autoId = useId();
   const id = idProp ?? autoId;
   const reduce = useReducedMotion();
   const showMark = checked || indeterminate;
+  const descriptionId = description ? `${id}-description` : undefined;
+  // The wrapping <label> would fold the description into the name, so name from the label text alone.
+  const labelId =
+    description && label && !ariaLabel ? `${id}-label` : undefined;
+  const describedBy =
+    [ariaDescribedBy, descriptionId].filter(Boolean).join(" ") || undefined;
 
   return (
     <label
       htmlFor={id}
       className={cn(
-        "inline-flex items-center gap-3",
+        "inline-flex gap-3",
+        description ? "items-start" : "items-center",
         disabled ? "cursor-not-allowed" : "cursor-pointer",
         className
       )}
@@ -55,7 +87,8 @@ export function Checkbox({
         role="checkbox"
         aria-checked={indeterminate ? "mixed" : checked}
         aria-label={ariaLabel}
-        aria-describedby={ariaDescribedBy}
+        aria-labelledby={labelId}
+        aria-describedby={describedBy}
         disabled={disabled}
         onClick={() => !disabled && onCheckedChange(!checked)}
         whileTap={reduce || disabled ? undefined : { scale: 0.92 }}
@@ -76,21 +109,60 @@ export function Checkbox({
               key={indeterminate ? "indeterminate" : "checked"}
               indeterminate={Boolean(indeterminate)}
               reduce={Boolean(reduce)}
+              title={t(indeterminate ? "indeterminate" : "checked")}
             />
           ) : null}
         </AnimatePresence>
       </motion.button>
+      <CheckboxText
+        label={label}
+        labelId={labelId}
+        description={description}
+        descriptionId={descriptionId}
+        disabled={disabled}
+      />
+    </label>
+  );
+}
+
+function CheckboxText({
+  label,
+  labelId,
+  description,
+  descriptionId,
+  disabled,
+}: {
+  label: ReactNode;
+  labelId: string | undefined;
+  description: ReactNode;
+  descriptionId: string | undefined;
+  disabled: boolean | undefined;
+}) {
+  if (!(label || description)) {
+    return null;
+  }
+  return (
+    <span
+      className={cn(
+        "flex min-w-0 flex-col gap-0.5 select-none",
+        disabled && "opacity-60"
+      )}
+    >
       {label ? (
         <span
-          className={cn(
-            "text-foreground text-sm select-none",
-            disabled && "opacity-60"
-          )}
+          id={labelId}
+          // Geist sits low in a 20px line; a 16px line lifts the text onto the control.
+          className={cn("text-foreground text-sm", description && "leading-4")}
         >
           {label}
         </span>
       ) : null}
-    </label>
+      {description ? (
+        <span id={descriptionId} className="text-muted-foreground text-xs">
+          {description}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -104,9 +176,11 @@ function checkState(checked: boolean, indeterminate?: boolean) {
 function CheckMark({
   indeterminate,
   reduce,
+  title,
 }: {
   indeterminate: boolean;
   reduce: boolean;
+  title: string;
 }) {
   return (
     <motion.svg
@@ -128,7 +202,7 @@ function CheckMark({
       transition={reduce ? { duration: 0 } : { duration: 0.16, ease: EASE_OUT }}
       aria-hidden
     >
-      <title>{indeterminate ? "Partially selected" : "Selected"}</title>
+      <title>{title}</title>
       <motion.path
         d={indeterminate ? INDETERMINATE_PATH : CHECK_PATH}
         initial={reduce ? { pathLength: 1 } : { pathLength: 0 }}

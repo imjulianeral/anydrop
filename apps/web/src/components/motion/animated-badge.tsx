@@ -14,7 +14,12 @@ import {
   X,
 } from "#/components/rune-icons.tsx";
 import type { RuneIcon } from "#/components/rune-icons.tsx";
-import { EASE_OUT } from "#/lib/ease.ts";
+import {
+  EASE_IN_OUT,
+  EASE_OUT,
+  SPRING_LAYOUT,
+  SPRING_SWAP,
+} from "#/lib/ease.ts";
 import { cn } from "#/lib/utils.ts";
 
 export type AnimatedBadgeStatus =
@@ -31,24 +36,30 @@ export interface AnimatedBadgeProps extends Omit<
   HTMLMotionProps<"span">,
   "children"
 > {
+  /** Sets the color and default icon; changing it rolls the icon. Default: "neutral" */
   status?: AnimatedBadgeStatus;
+  /** Badge height, padding and text size. Default: "md" */
   size?: AnimatedBadgeSize;
   children?: ReactNode;
+  /** Custom icon in place of the status icon. */
   icon?: ReactNode;
+  /** Show the icon before the label. Default: true */
   showIcon?: boolean;
+  /** Breathe the background to show ongoing work. Default: true while status is "loading" */
   pulse?: boolean;
+  /** Key that triggers the label roll when it changes. Default: the text label, else the status. */
   contentKey?: string | number;
 }
 
 const STATUS_CLASS: Record<AnimatedBadgeStatus, string> = {
   neutral: "border-border bg-card text-muted-foreground",
-  info: "border-primary/30 bg-primary/10 text-primary",
+  info: "border-primary/30 bg-muted text-primary",
   success:
     "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
   warning:
     "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400",
   danger: "border-destructive/30 bg-destructive/10 text-destructive",
-  loading: "border-primary/30 bg-primary/10 text-primary",
+  loading: "border-primary/30 bg-muted text-primary",
 };
 
 const SIZE_CLASS: Record<AnimatedBadgeSize, string> = {
@@ -70,57 +81,49 @@ const ICONS: Record<AnimatedBadgeStatus, RuneIcon> = {
   loading: LoaderCircle,
 };
 
+// Status swaps roll like the action swap primitives: the leaving glyphs
+// slide up and out while the next ones slide in from below. Both fade from
+// fully transparent through a light blur, so the label never reads as a
+// solid smudge sitting on top of the badge, and the exit outruns the entry.
+const ROLL_EXIT_TRANSITION = { duration: 0.14, ease: EASE_OUT } as const;
+const ROLL_BLUR = "blur(3px)";
+
 const ICON_ROLL_VARIANTS: Variants = {
-  initial: {
-    opacity: 0.72,
-    y: "80%",
-    scale: 0.92,
-    rotate: -8,
-    filter: "blur(6px)",
-  },
+  initial: { opacity: 0, y: 12, filter: ROLL_BLUR },
   animate: {
     opacity: 1,
-    y: "0%",
-    scale: 1,
-    rotate: 0,
+    y: 0,
     filter: "blur(0px)",
-    transition: {
-      y: { type: "spring", stiffness: 210, damping: 24, mass: 0.85 },
-      scale: { type: "spring", stiffness: 250, damping: 24, mass: 0.75 },
-      rotate: { duration: 0.28, ease: EASE_OUT },
-      opacity: { duration: 0.28, ease: EASE_OUT },
-      filter: { duration: 0.42, ease: EASE_OUT },
-    },
+    transition: SPRING_SWAP,
   },
   exit: {
-    opacity: 0.5,
-    y: "-80%",
-    scale: 0.96,
-    rotate: 8,
-    filter: "blur(6px)",
-    transition: { duration: 0.22, ease: EASE_OUT },
+    opacity: 0,
+    y: -12,
+    filter: ROLL_BLUR,
+    transition: ROLL_EXIT_TRANSITION,
   },
 };
 
 const TEXT_ROLL_VARIANTS: Variants = {
-  initial: { opacity: 0.76, y: "85%", filter: "blur(6px)" },
+  initial: { opacity: 0, y: "90%", filter: ROLL_BLUR },
   animate: {
     opacity: 1,
     y: "0%",
     filter: "blur(0px)",
-    transition: {
-      y: { type: "spring", stiffness: 210, damping: 24, mass: 0.85 },
-      opacity: { duration: 0.3, ease: EASE_OUT },
-      filter: { duration: 0.42, ease: EASE_OUT },
-    },
+    transition: SPRING_SWAP,
   },
   exit: {
-    opacity: 0.5,
-    y: "-85%",
-    filter: "blur(6px)",
-    transition: { duration: 0.2, ease: EASE_OUT },
+    opacity: 0,
+    y: "-90%",
+    filter: ROLL_BLUR,
+    transition: ROLL_EXIT_TRANSITION,
   },
 };
+
+// Reduced motion swaps in place: the next content lands at rest and the
+// leaving content hides on its first frame instead of overlapping it.
+const REST = { opacity: 1, y: 0, filter: "blur(0px)" } as const;
+const REST_EXIT = { opacity: 0, transition: { duration: 0 } } as const;
 
 export function AnimatedBadge({
   status = "neutral",
@@ -131,16 +134,22 @@ export function AnimatedBadge({
   pulse: pulseProp,
   contentKey,
   className,
+  style,
   ...rest
 }: AnimatedBadgeProps) {
   const pulse = pulseProp ?? status === "loading";
   const reduce = useReducedMotion();
+  // Reduced motion skips the layout projection altogether: a zero-duration
+  // layout animation still paints one transformed frame.
+  const slotLayout = reduce ? false : ("position" as const);
+  const hasLabel = isLabel(children);
   const resolvedContentKey = badgeContentKey(contentKey, children, status);
 
   return (
     <motion.span
-      layout
-      transition={{ type: "spring", stiffness: 420, damping: 30, mass: 0.7 }}
+      layout={!reduce}
+      transition={SPRING_LAYOUT}
+      style={style}
       className={cn(
         "relative inline-flex shrink-0 items-center overflow-hidden rounded-full border font-medium whitespace-nowrap tabular-nums",
         "transition-colors duration-300",
@@ -150,35 +159,64 @@ export function AnimatedBadge({
       )}
       {...rest}
     >
+      {/* The pulse breathes through opacity alone. Scaling this layer would
+          shrink it inside the pill and open a ring between fill and border. */}
       {pulse && !reduce ? (
         <motion.span
           aria-hidden
-          className="absolute inset-0 rounded-full bg-current opacity-10"
-          animate={{ scale: [0.94, 1.08, 0.94], opacity: [0.08, 0.16, 0.08] }}
-          transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
+          className="absolute inset-0 rounded-full bg-current"
+          initial={{ opacity: 0.06 }}
+          animate={{ opacity: [0.06, 0.18, 0.06] }}
+          transition={{ duration: 1.6, repeat: Infinity, ease: EASE_IN_OUT }}
         />
       ) : null}
+      {/* The badge animates its width with a scale transform. Slots opt into
+          position-only layout so motion counter-scales them and the glyphs
+          keep their shape while the pill stretches around them. */}
       {showIcon ? (
-        <BadgeIcon status={status} size={size} icon={icon} reduce={reduce} />
+        <BadgeIcon
+          status={status}
+          size={size}
+          icon={icon}
+          reduce={Boolean(reduce)}
+          slotLayout={slotLayout}
+        />
       ) : null}
-      {children === null || children === undefined ? null : (
-        <span className="relative z-10 inline-flex overflow-hidden">
+      {hasLabel ? (
+        // Clip the roll to the line box only; a longer leaving label may run
+        // past the slot and is clipped by the pill instead of cut mid-glyph.
+        <motion.span
+          layout={slotLayout}
+          transition={SPRING_LAYOUT}
+          className="relative z-10 inline-flex [clip-path:inset(0_-999px)]"
+        >
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.span
               key={resolvedContentKey}
               data-badge-label
               variants={TEXT_ROLL_VARIANTS}
               initial={reduce ? false : "initial"}
-              animate={reduce ? { opacity: 1 } : "animate"}
-              exit={reduce ? undefined : "exit"}
-              className="inline-block will-change-transform"
+              animate={reduce ? REST : "animate"}
+              exit={reduce ? REST_EXIT : "exit"}
+              className="inline-block"
             >
               {children}
             </motion.span>
           </AnimatePresence>
-        </span>
-      )}
+        </motion.span>
+      ) : null}
     </motion.span>
+  );
+}
+
+// `0` is a real label; booleans and "" from conditional callers are not and
+// must not reserve the gap and an empty slot.
+function isLabel(children: ReactNode) {
+  return (
+    children !== null &&
+    children !== undefined &&
+    typeof children !== "boolean" &&
+    children !== ""
   );
 }
 
@@ -200,16 +238,22 @@ function BadgeIcon({
   size,
   icon,
   reduce,
+  slotLayout,
 }: {
   status: AnimatedBadgeStatus;
   size: AnimatedBadgeSize;
   icon: ReactNode;
-  reduce: boolean | null;
+  reduce: boolean;
+  slotLayout: false | "position";
 }) {
   const Icon = ICONS[status];
   const spin = status === "loading" && !reduce && !icon;
   return (
-    <span className="relative z-10 inline-flex items-center justify-center overflow-hidden">
+    <motion.span
+      layout={slotLayout}
+      transition={SPRING_LAYOUT}
+      className="relative z-10 inline-grid shrink-0 place-items-center overflow-hidden"
+    >
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.span
           key={status}
@@ -217,9 +261,9 @@ function BadgeIcon({
           data-badge-icon
           variants={ICON_ROLL_VARIANTS}
           initial={reduce ? false : "initial"}
-          animate={reduce ? { opacity: 1 } : "animate"}
-          exit={reduce ? undefined : "exit"}
-          className="inline-flex will-change-transform"
+          animate={reduce ? REST : "animate"}
+          exit={reduce ? REST_EXIT : "exit"}
+          className="col-start-1 row-start-1 inline-flex items-center justify-center"
         >
           {spin ? (
             <motion.span
@@ -234,6 +278,6 @@ function BadgeIcon({
           )}
         </motion.span>
       </AnimatePresence>
-    </span>
+    </motion.span>
   );
 }

@@ -5,11 +5,30 @@
 
 import { ChevronDown, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useId, useRef, useState } from "react";
-import type { ComponentType } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { ComponentType, KeyboardEvent } from "react";
 
-import { EASE_OUT } from "#/lib/ease.ts";
+import { EASE_OUT, SPRING_SWAP } from "#/lib/ease.ts";
+import { useDismiss } from "#/lib/hooks/use-dismiss.ts";
+import type { DismissReason } from "#/lib/hooks/use-dismiss.ts";
+import { useOnOpen } from "#/lib/hooks/use-on-open.ts";
+import { useRowCursor } from "#/lib/hooks/use-row-cursor.ts";
+import { useMessages } from "#/lib/i18n.tsx";
 import { cn } from "#/lib/utils.ts";
+
+/** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
+export const bloomMenuMessages = {
+  close: "Close menu",
+};
+
+export type BloomMenuMessages = typeof bloomMenuMessages;
 
 export interface BloomMenuItem<T extends string> {
   value: T;
@@ -45,6 +64,8 @@ export interface BloomMenuProps<T extends string> {
    * the trigger's top edge fixed and grows down, for menus at a page's top.
    */
   anchor?: "center" | "top";
+  /** Override any built-in string. */
+  labels?: Partial<BloomMenuMessages>;
   className?: string;
 }
 
@@ -54,59 +75,84 @@ export function BloomMenu<T extends string>({
   onSelect,
   title,
   anchor = "center",
+  labels,
   className,
 }: BloomMenuProps<T>) {
+  const t = useMessages("bloomMenu", bloomMenuMessages, labels);
   const [open, setOpen] = useState(false);
   const reduce = useReducedMotion();
   const layoutId = useId();
   const panelId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const selectedRef = useRef<HTMLButtonElement>(null);
+  const itemRefs = useRef(new Map<string, HTMLButtonElement>());
   // The trigger remounts on close, so focus is handed back to it explicitly.
   const returnFocus = useRef(false);
   const selected = items.find((item) => item.value === value) ?? items[0];
 
+  // The roving tab stop. Opening starts on the selected item; arrow keys walk
+  // the grid from there.
+  const cells = useMemo(
+    () => items.map((item) => ({ id: item.value })),
+    [items]
+  );
+  const { activeIndex, moveTo } = useRowCursor(cells, "");
+  useOnOpen(open, () => moveTo(selected?.value ?? null));
+  const activeValue = cells[activeIndex]?.id;
+
   useEffect(() => {
-    if (!open) {
-      if (returnFocus.current) {
-        returnFocus.current = false;
-        triggerRef.current?.focus();
+    if (open) {
+      if (activeValue !== undefined) {
+        itemRefs.current.get(activeValue)?.focus({ preventScroll: true });
       }
       return;
     }
-    selectedRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        returnFocus.current = true;
-        setOpen(false);
-      }
-    };
-    const onPointer = (event: PointerEvent) => {
-      if (
-        ref.current &&
-        event.target instanceof Node &&
-        !ref.current.contains(event.target)
-      ) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onPointer);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onPointer);
-    };
-  }, [open]);
+    if (returnFocus.current) {
+      returnFocus.current = false;
+      triggerRef.current?.focus();
+    }
+  }, [open, activeValue]);
 
-  const close = () => {
-    returnFocus.current = true;
+  const close = useCallback((restore = true) => {
+    if (restore && ref.current?.contains(document.activeElement)) {
+      returnFocus.current = true;
+    }
     setOpen(false);
-  };
+  }, []);
+
+  const dismiss = useCallback(
+    (reason: DismissReason) => close(reason === "escape"),
+    [close]
+  );
+  useDismiss(open, dismiss, ref);
 
   const morph = reduce ? { duration: 0.15 } : SPRING_FOLDER;
   const columns = Math.min(MAX_COLUMNS, items.length);
   const rows = Math.ceil(items.length / columns);
+
+  const onGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const last = cells.length - 1;
+    const step: Record<string, number> = {
+      ArrowRight: 1,
+      ArrowLeft: -1,
+      ArrowDown: columns,
+      ArrowUp: -columns,
+    };
+    let next: number | null = null;
+    if (event.key in step) {
+      const target = activeIndex + step[event.key];
+      next = target < 0 || target > last ? activeIndex : target;
+    } else if (event.key === "Home") {
+      next = 0;
+    } else if (event.key === "End") {
+      next = last;
+    }
+    if (next === null) {
+      return;
+    }
+    event.preventDefault();
+    moveTo(cells[next].id);
+  };
   const panelWidth = "w-[min(86vw,22rem)]";
 
   return (
@@ -139,6 +185,13 @@ export function BloomMenu<T extends string>({
               transition={morph}
               // oxlint-disable-next-line shadcn/no-inline-styles -- Motion corrects border radius during layout morphs only when it is set in style.
               style={{ borderRadius: PANEL_RADIUS }}
+              // Focus leaving the open menu closes it, as a click outside does.
+              onBlur={(event) => {
+                const next = event.relatedTarget;
+                if (next instanceof Node && !ref.current?.contains(next)) {
+                  close(false);
+                }
+              }}
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An animated panel; <fieldset> can't be the morph target.
               role="group"
               aria-label={title}
@@ -161,9 +214,9 @@ export function BloomMenu<T extends string>({
                   </span>
                   <button
                     type="button"
-                    onClick={close}
-                    aria-label="Close menu"
-                    className="text-muted-foreground hover:text-foreground hover:bg-muted grid size-7 cursor-pointer place-items-center rounded-full transition-colors"
+                    onClick={() => close()}
+                    aria-label={t("close")}
+                    className="text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:ring-ring grid size-7 cursor-pointer place-items-center rounded-full transition-colors outline-none focus-visible:ring-2"
                   >
                     <X className="size-3.5" />
                   </button>
@@ -182,6 +235,7 @@ export function BloomMenu<T extends string>({
                     duration: 0.45,
                     ease: EASE_OUT,
                   }}
+                  onKeyDown={onGridKeyDown}
                   className={cn("grid", COLUMN_CLASS[columns - 1])}
                 >
                   {items.map((item, index) => {
@@ -197,10 +251,18 @@ export function BloomMenu<T extends string>({
                     return (
                       <button
                         key={item.value}
-                        ref={active ? selectedRef : undefined}
+                        ref={(node) => {
+                          if (node) {
+                            itemRefs.current.set(item.value, node);
+                          } else {
+                            itemRefs.current.delete(item.value);
+                          }
+                        }}
                         type="button"
                         aria-label={item.label}
                         aria-pressed={active}
+                        tabIndex={item.value === activeValue ? 0 : -1}
+                        onFocus={() => moveTo(item.value)}
                         onClick={() => {
                           onSelect?.(item.value);
                           close();
@@ -229,10 +291,8 @@ export function BloomMenu<T extends string>({
                             filter: "blur(0px)",
                           }}
                           transition={{
+                            ...SPRING_SWAP,
                             delay: reduce ? 0 : 0.1 + dist * 0.07,
-                            type: "spring",
-                            stiffness: 440,
-                            damping: 34,
                           }}
                           className="flex flex-col items-center gap-2"
                         >
@@ -257,6 +317,12 @@ export function BloomMenu<T extends string>({
               // oxlint-disable-next-line shadcn/no-inline-styles -- Motion corrects border radius during layout morphs only when it is set in style.
               style={{ borderRadius: TRIGGER_RADIUS }}
               onClick={() => setOpen(true)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setOpen(true);
+                }
+              }}
               aria-expanded={open}
               aria-controls={panelId}
               aria-label={selected ? `${title}: ${selected.label}` : title}

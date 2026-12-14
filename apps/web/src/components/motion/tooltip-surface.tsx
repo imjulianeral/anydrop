@@ -2,97 +2,66 @@
 
 import { motion, useReducedMotion } from "motion/react";
 import type { Variants } from "motion/react";
-import { useMemo } from "react";
 import type { ComponentProps, ReactNode, Ref } from "react";
 
 import { EASE_OUT } from "#/lib/ease.ts";
 import { cn } from "#/lib/utils.ts";
 
-type Side = "top" | "right" | "bottom" | "left";
+const ENTER = { duration: 0.18, ease: EASE_OUT };
+const EXIT = { duration: 0.12, ease: EASE_OUT };
+const INSTANT = { duration: 0 };
 
-// Offset is in the direction *away* from the trigger — content originates near
-// the trigger and rises into resting position.
-const offsetFrom: Record<Side, { x?: number; y?: number }> = {
-  top: { y: 8 },
-  bottom: { y: -8 },
-  left: { x: 8 },
-  right: { x: -8 },
-};
+/**
+ * `custom` is the `instant` flag. An exiting surface reads it from its
+ * `AnimatePresence`, so a tooltip replaced by a neighbour vanishes at once
+ * even though it has already left the React tree.
+ */
+const variants = (reduce: boolean): Variants => ({
+  closed: (instant = false) => ({
+    opacity: 0,
+    scale: reduce ? 1 : 0.97,
+    transition: instant ? INSTANT : EXIT,
+  }),
+  open: (instant = false) => ({
+    opacity: 1,
+    scale: 1,
+    transition: instant ? INSTANT : ENTER,
+  }),
+});
 
-// Small tooltip surfaces need the lighter spawn used by the original Tooltip.
-const TOOLTIP_SPRING = {
-  type: "spring",
-  stiffness: 380,
-  damping: 30,
-  mass: 0.7,
-} as const;
-
-function buildVariants(side: Side): Variants {
-  const o = offsetFrom[side];
-  return {
-    initial: {
-      opacity: 0,
-      scale: 0.9,
-      filter: "blur(5px)",
-      x: o.x ?? 0,
-      y: o.y ?? 0,
-    },
-    animate: {
-      opacity: 1,
-      scale: 1,
-      filter: "blur(0px)",
-      x: 0,
-      y: 0,
-      transition: {
-        ...TOOLTIP_SPRING,
-        opacity: { duration: 0.14, ease: EASE_OUT },
-        filter: { duration: 0.18, ease: EASE_OUT },
-      },
-    },
-    exit: {
-      opacity: 0,
-      scale: 0.94,
-      filter: "blur(3px)",
-      x: (o.x ?? 0) * 0.6,
-      y: (o.y ?? 0) * 0.6,
-      transition: { duration: 0.12, ease: EASE_OUT },
-    },
-  };
-}
-
-const REDUCED_VARIANTS: Variants = {
-  initial: { opacity: 0 },
-  animate: { opacity: 1, transition: { duration: 0.14, ease: EASE_OUT } },
-  exit: { opacity: 0, transition: { duration: 0.1, ease: EASE_OUT } },
-};
-
-/** The shared visual surface for trigger tooltips and chart readouts. Positioning belongs to the caller. */
+/** Presentation only: the unanimated parent owns measurement and positioning. */
 export function TooltipSurface({
   children,
-  side = "top",
   className,
   ref,
+  ready = true,
+  instant = false,
+  style,
   ...props
 }: Omit<ComponentProps<typeof motion.span>, "children"> & {
   children?: ReactNode;
-  side?: Side;
+  /** Start the entrance only after the positioning layer has been measured. */
+  ready?: boolean;
+  /**
+   * Appear and disappear without animating: a label opened from the keyboard,
+   * or one of a row of tooltips the pointer is moving along.
+   */
+  instant?: boolean;
   ref?: Ref<HTMLSpanElement>;
 }) {
-  const reduce = useReducedMotion();
-  const variants = useMemo(
-    () => (reduce ? REDUCED_VARIANTS : buildVariants(side)),
-    [reduce, side]
-  );
+  const reduce = useReducedMotion() ?? false;
   return (
     <motion.span
       ref={ref}
       role="tooltip"
-      variants={variants}
-      initial="initial"
-      animate="animate"
-      exit="exit"
+      custom={instant}
+      variants={variants(reduce)}
+      initial="closed"
+      animate={ready ? "open" : "closed"}
+      exit="closed"
+      style={style}
       className={cn(
-        "border-border bg-background text-foreground block rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap shadow-lg",
+        "border-border bg-background text-foreground block [transform-origin:var(--tooltip-origin,center)] rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)]",
         className
       )}
       {...props}

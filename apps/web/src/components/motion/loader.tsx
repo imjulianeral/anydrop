@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useState } from "react";
 
 import { EASE_IN_OUT } from "#/lib/ease.ts";
+import { useMessages } from "#/lib/i18n.tsx";
 import { cn } from "#/lib/utils.ts";
 
 export type LoaderVariant =
@@ -26,7 +27,7 @@ export type LoaderVariant =
   | "helix"
   | "percent";
 
-// Terminal-style frame sets — the loaders CLI AI agents cycle through.
+// Terminal-style frame sets - the loaders CLI AI agents cycle through.
 const ASCII_SETS: Record<string, string[]> = {
   ascii: ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
   "ascii-line": ["|", "/", "-", "\\"],
@@ -50,6 +51,15 @@ const ASCII_SETS: Record<string, string[]> = {
   "ascii-bounce": ["⠁", "⠂", "⠄", "⡀", "⢀", "⠠", "⠐", "⠈"],
 };
 
+/** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
+export const loaderMessages = {
+  label: "Loading",
+  /** The word the `scramble` variant resolves to. */
+  scramble: "LOADING",
+};
+
+export type LoaderMessages = typeof loaderMessages;
+
 export interface LoaderProps {
   /** Which animation to render. */
   variant?: LoaderVariant;
@@ -59,6 +69,9 @@ export interface LoaderProps {
   speed?: number;
   /** Accessible label announced to screen readers. */
   label?: string;
+  /** Override any built-in string. */
+  labels?: Partial<LoaderMessages>;
+  /** Classes merged onto the root element. */
   className?: string;
 }
 
@@ -72,9 +85,12 @@ export function Loader({
   variant = "spinner",
   size = 32,
   speed = 1,
-  label = "Loading",
+  label: labelProp,
+  labels,
   className,
 }: LoaderProps) {
+  const t = useMessages("loader", loaderMessages, labels);
+  const label = labelProp ?? t("label");
   const reduce = useReducedMotion() ?? false;
 
   return (
@@ -106,16 +122,21 @@ export function Loader({
         />
       )}
       {variant === "morph" && (
-        <Morph size={size} speed={speed} reduce={reduce} />
+        <Morph size={size} speed={speed} reduce={reduce} label={label} />
       )}
       {variant === "comet" && (
         <Comet size={size} speed={speed} reduce={reduce} />
       )}
       {variant === "scramble" && (
-        <Scramble size={size} speed={speed} reduce={reduce} />
+        <Scramble
+          size={size}
+          speed={speed}
+          reduce={reduce}
+          target={t("scramble")}
+        />
       )}
       {variant === "metaballs" && (
-        <Metaballs size={size} speed={speed} reduce={reduce} />
+        <Metaballs size={size} speed={speed} reduce={reduce} label={label} />
       )}
       {variant === "newton" && (
         <Newton size={size} speed={speed} reduce={reduce} />
@@ -211,7 +232,7 @@ function Ascii({
 }: PartProps & { frames: string[] }) {
   const [frame, setFrame] = useState(0);
   useEffect(() => {
-    // Reduced motion slows the cycle rather than stopping it — it's a glyph
+    // Reduced motion slows the cycle rather than stopping it - it's a glyph
     // swap, not on-screen movement.
     const step = ((reduce ? speed * 2.5 : speed) / frames.length) * 1000;
     const id = setInterval(
@@ -233,7 +254,7 @@ function Ascii({
 
 // Each shape is sampled at the same number of points and emitted as an SVG
 // path with identical command structure, so framer tweens the `d` attribute
-// point-to-point — a real morph, not a snap. (clip-path polygon strings don't
+// point-to-point - a real morph, not a snap. (clip-path polygon strings don't
 // interpolate reliably in framer, which left the shapes broken.)
 const MORPH_POINTS = 24;
 
@@ -273,7 +294,7 @@ const MORPH_SEQ = [...MORPH_PATHS.flatMap((p) => [p, p]), MORPH_PATHS[0]];
 const MORPH_ROT = [0, 0, 72, 72, 144, 144, 216, 216, 288, 288, 360];
 const MORPH_SCALE = [1, 1, 0.88, 0.88, 1, 1, 0.88, 0.88, 1, 1, 1];
 
-function Morph({ size, speed, reduce }: PartProps) {
+function Morph({ size, speed, reduce, label }: PartProps & { label: string }) {
   return (
     <motion.svg
       width={size}
@@ -292,10 +313,13 @@ function Morph({ size, speed, reduce }: PartProps) {
           : { duration: speed * 5, ease: EASE_IN_OUT, repeat: Infinity }
       }
     >
-      <title>Loading</title>
+      <title>{label}</title>
       <motion.path
         fill="currentColor"
         d={MORPH_PATHS[0]}
+        // Seeds the motion value; without it motion writes d="undefined"
+        // before the keyframes start.
+        initial={{ d: MORPH_PATHS[0] }}
         animate={reduce ? undefined : { d: MORPH_SEQ }}
         transition={
           reduce
@@ -343,25 +367,29 @@ function Comet({ size, speed, reduce }: PartProps) {
   );
 }
 
-const SCRAMBLE_TARGET = "LOADING";
 const SCRAMBLE_GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>/*#@";
 
-function Scramble({ size, speed, reduce }: PartProps) {
-  const [text, setText] = useState(SCRAMBLE_TARGET);
+function Scramble({
+  size,
+  speed,
+  reduce,
+  target,
+}: PartProps & { target: string }) {
+  const [text, setText] = useState(target);
   useEffect(() => {
     if (reduce) {
       return;
     }
     let tick = 0;
-    const total = SCRAMBLE_TARGET.length + 4;
+    const total = target.length + 4;
     const id = setInterval(
       () => {
         const reveal = tick % total;
         let s = "";
-        for (let i = 0; i < SCRAMBLE_TARGET.length; i += 1) {
+        for (let i = 0; i < target.length; i += 1) {
           s +=
             i < reveal
-              ? SCRAMBLE_TARGET[i]
+              ? target[i]
               : SCRAMBLE_GLYPHS[
                   Math.floor(Math.random() * SCRAMBLE_GLYPHS.length)
                 ];
@@ -369,27 +397,32 @@ function Scramble({ size, speed, reduce }: PartProps) {
         setText(s);
         tick += 1;
       },
-      (speed / SCRAMBLE_TARGET.length) * 1000 * 0.55
+      (speed / target.length) * 1000 * 0.55
     );
     return () => clearInterval(id);
-  }, [speed, reduce]);
+  }, [speed, reduce, target]);
 
   return (
     <span
       className="font-mono text-(length:--font-size) font-medium tracking-[0.2em] tabular-nums"
       style={{ "--font-size": px(size * 0.42) }}
     >
-      {reduce ? SCRAMBLE_TARGET : text}
+      {reduce ? target : text}
     </span>
   );
 }
 
-function Metaballs({ size, speed, reduce }: PartProps) {
+function Metaballs({
+  size,
+  speed,
+  reduce,
+  label,
+}: PartProps & { label: string }) {
   const id = useId().replaceAll(":", "");
   return (
     // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- An inline SVG drawing, which <img> cannot hold.
     <svg width={size} height={size} viewBox="0 0 100 100" role="img">
-      <title>Loading</title>
+      <title>{label}</title>
       <defs>
         <filter id={id}>
           <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="b" />
@@ -403,24 +436,26 @@ function Metaballs({ size, speed, reduce }: PartProps) {
         <motion.circle
           cy="50"
           r="15"
+          // Seeds the motion value; without it motion writes cx="undefined"
+          // before the keyframes start.
+          initial={{ cx: reduce ? 40 : 30 }}
           animate={reduce ? { opacity: [0.4, 1, 0.4] } : { cx: [30, 70, 30] }}
           transition={{
             duration: speed * 1.6,
             ease: EASE_IN_OUT,
             repeat: Infinity,
           }}
-          cx={reduce ? 40 : 30}
         />
         <motion.circle
           cy="50"
           r="15"
+          initial={{ cx: reduce ? 60 : 70 }}
           animate={reduce ? { opacity: [0.4, 1, 0.4] } : { cx: [70, 30, 70] }}
           transition={{
             duration: speed * 1.6,
             ease: EASE_IN_OUT,
             repeat: Infinity,
           }}
-          cx={reduce ? 60 : 70}
         />
       </g>
     </svg>
@@ -433,7 +468,7 @@ function Newton({ size, speed, reduce }: PartProps) {
   const d = size * 0.2;
   const out = d * 1.1;
   // Only the end balls move: the left slides out and back on the first half,
-  // then the right on the second half — the impact appears to jump the three
+  // then the right on the second half - the impact appears to jump the three
   // still middle balls. Pure horizontal slide, no swing, no strings.
   const moves: Record<number, { x: number[]; times: number[] }> = {
     0: { x: [0, -out, 0, 0], times: [0, 0.28, 0.5, 1] },
@@ -642,7 +677,7 @@ function DotMatrix({ size, speed, reduce }: PartProps) {
   );
 }
 
-// Ordered Bayer 4x4 matrix — the classic dithering threshold pattern. Cells
+// Ordered Bayer 4x4 matrix - the classic dithering threshold pattern. Cells
 // light in this order, so the fill shimmers like a dissolving halftone.
 const BAYER_4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 

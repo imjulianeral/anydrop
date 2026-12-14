@@ -2,16 +2,25 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { HTMLMotionProps, Variants } from "motion/react";
-import { useState } from "react";
 import type { ReactNode } from "react";
+import { useState } from "react";
 
-import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "#/lib/ease.ts";
+import {
+  EASE_OUT,
+  SPRING_LAYOUT,
+  SPRING_PRESS,
+  SPRING_SWAP,
+} from "#/lib/ease.ts";
 import { cn } from "#/lib/utils.ts";
 
 export interface ActionSwapItem {
+  /** Unique key, used as the button's value. */
   id: string;
+  /** Text shown on the button while this item is active. Hidden when `iconOnly`. */
   label: ReactNode;
+  /** Icon shown before the label while this item is active. */
   icon?: ReactNode;
+  /** Accessible name while active. Falls back to a string label when `iconOnly`. */
   ariaLabel?: string;
 }
 
@@ -30,35 +39,55 @@ export interface ActionSwapButtonProps extends Omit<
   HTMLMotionProps<"button">,
   "children" | "onChange"
 > {
+  /** States the button steps through, each with a label and optional icon. */
   items: ActionSwapItem[];
+  /** The id of the shown item, for controlled use. */
   value?: string;
+  /** The initial item id when uncontrolled. Default: the first item. */
   defaultValue?: string;
+  /** Called with the next item's id and the item when a press advances it. */
   onValueChange?: (value: string, item: ActionSwapItem) => void;
+  /** Visual style of the button. Default: "secondary" */
   variant?: ActionSwapButtonVariant;
+  /** Button height and padding. Default: "md" */
   size?: ActionSwapButtonSize;
+  /** How the label and icon swap between items. Default: "blur" */
   animation?: ActionSwapAnimation;
+  /** Show only the icon and use the label as the accessible name. Default: true for size "icon" */
   iconOnly?: boolean;
+  /** Advance to the next item on each press, wrapping at the end. Default: true */
   cycle?: boolean;
 }
 
 export interface ActionSwapTextProps {
+  /** Key for the current text; a new value plays the swap. */
   value: string;
   children: ReactNode;
+  /** How the old text leaves and the new text enters. Default: "blur" */
   animation?: ActionSwapAnimation;
+  /** Classes merged onto the root element. */
   className?: string;
 }
 
 export interface ActionSwapIconProps {
+  /** Key for the current icon; a new value plays the swap. */
   value: string;
   children: ReactNode;
+  /** How the old icon leaves and the new one enters. "cascade" plays as "roll". Default: "blur" */
   animation?: ActionSwapAnimation;
+  /** Classes merged onto the root element. */
   className?: string;
 }
 
-const BLUR_TRANSITION = { duration: 0.2, ease: "easeInOut" } as const;
+// The arriving layer springs in, so a second press mid-swap bends it toward
+// the new target instead of restarting. The leaving layer is a little quicker,
+// still long enough to cross the arrival so the swap reads as one morph.
+const BLUR_TRANSITION = SPRING_SWAP;
+const BLUR_EXIT_TRANSITION = { duration: 0.16, ease: EASE_OUT } as const;
 const ROLL_TRANSITION = SPRING_SWAP;
 const ROLL_EXIT_TRANSITION = { duration: 0.14, ease: EASE_OUT } as const;
-const SWAP_BLUR = "blur(8px)";
+// A light blur softens the crossing without smearing small glyphs.
+const SWAP_BLUR = "blur(2px)";
 const ROLL_BLUR = "blur(3px)";
 
 // Cascade rolls the label one letter at a time, left to right. The leaving
@@ -85,7 +114,7 @@ const CASCADE_LETTER_VARIANTS: Variants = {
 
 const TEXT_VARIANTS: Record<CoreAnimation, Variants> = {
   blur: {
-    initial: { opacity: 0, scale: 0.94, filter: SWAP_BLUR },
+    initial: { opacity: 0, scale: 0.9, filter: SWAP_BLUR },
     animate: {
       opacity: 1,
       scale: 1,
@@ -94,9 +123,9 @@ const TEXT_VARIANTS: Record<CoreAnimation, Variants> = {
     },
     exit: {
       opacity: 0,
-      scale: 0.94,
+      scale: 0.96,
       filter: SWAP_BLUR,
-      transition: BLUR_TRANSITION,
+      transition: BLUR_EXIT_TRANSITION,
     },
   },
   roll: {
@@ -129,7 +158,7 @@ const ICON_VARIANTS: Record<CoreAnimation, Variants> = {
       opacity: 0,
       scale: 0.25,
       filter: SWAP_BLUR,
-      transition: BLUR_TRANSITION,
+      transition: BLUR_EXIT_TRANSITION,
     },
   },
   roll: {
@@ -153,8 +182,8 @@ const VARIANT_CLASS: Record<ActionSwapButtonVariant, string> = {
   primary: "bg-primary text-primary-foreground hover:bg-primary/90",
   secondary: "border border-border bg-card text-foreground hover:border-border",
   outline:
-    "border border-border bg-transparent text-foreground hover:bg-primary/5",
-  ghost: "text-muted-foreground hover:bg-primary/5 hover:text-foreground",
+    "border border-border bg-transparent text-foreground hover:bg-muted/60",
+  ghost: "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
 };
 
 const SIZE_CLASS: Record<ActionSwapButtonSize, string> = {
@@ -214,10 +243,15 @@ export function ActionSwapText({
             >
               {[...label].map((char, i) => (
                 <motion.span
-                  // biome-ignore lint/suspicious/noArrayIndexKey: position is the slot identity — the letter at a position is exactly what rolls.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: position is the slot identity - the letter at a position is exactly what rolls.
                   key={i}
                   custom={i * CASCADE_STAGGER}
                   variants={CASCADE_LETTER_VARIANTS}
+                  // Own states: a label that swaps away and straight back
+                  // re-enters mid-exit, and only owned targets are restored.
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
                   className="inline-block whitespace-pre will-change-[opacity,filter,transform]"
                 >
                   {char}
@@ -238,7 +272,7 @@ export function ActionSwapText({
                 : "animate"
             }
             exit={reduce ? undefined : "exit"}
-            // Truncation lives on the layer that holds the text — the layer
+            // Truncation lives on the layer that holds the text - the layer
             // moves as a whole, so clipping it never eats the roll.
             className="absolute top-[0.08em] left-0 inline-block max-w-full truncate will-change-[opacity,filter,transform]"
           >
@@ -257,7 +291,7 @@ export function ActionSwapIcon({
   className,
 }: ActionSwapIconProps) {
   const reduce = useReducedMotion();
-  // Icons are single elements — cascade maps to its closest motion, roll.
+  // Icons are single elements - cascade maps to its closest motion, roll.
   const coreAnimation: CoreAnimation =
     animation === "cascade" ? "roll" : animation;
 
@@ -328,6 +362,7 @@ export function ActionSwapButton({
   className,
   disabled,
   onClick,
+  style,
   ...rest
 }: ActionSwapButtonProps) {
   const iconOnly = iconOnlyProp ?? size === "icon";
@@ -347,13 +382,22 @@ export function ActionSwapButton({
   }
 
   const accessibleLabel = swapLabel(activeItem, iconOnly);
+  const layoutTransition = reduce ? { duration: 0 } : SPRING_LAYOUT;
 
   return (
     <motion.button
       type="button"
       disabled={disabled}
+      // A label of a different length resizes the button: glide the width on
+      // the soft layout spring, and only when the value changes, so unrelated
+      // page reflow never animates the button.
+      layout
+      layoutDependency={activeItem.id}
       whileTap={reduce || disabled ? undefined : { scale: 0.97 }}
-      transition={SPRING_PRESS}
+      transition={{ ...SPRING_PRESS, layout: layoutTransition }}
+      // Layout animations only correct a radius set inline.
+      // oxlint-disable-next-line shadcn/no-inline-styles -- Motion corrects border radius during layout morphs only when it is set in style.
+      style={{ borderRadius: 9999, ...style }}
       className={cn(
         "inline-flex cursor-pointer items-center justify-center overflow-hidden font-medium transition-colors",
         "disabled:pointer-events-none disabled:opacity-50",
@@ -374,19 +418,35 @@ export function ActionSwapButton({
       }}
       {...rest}
     >
+      {/* Position-only layout keeps the contents from stretching with the
+          button while its width glides. */}
       {hasIcon ? (
-        <ActionSwapIcon
-          value={activeItem.id}
-          animation={animation}
-          className="h-4 w-4"
+        <motion.span
+          layout="position"
+          layoutDependency={activeItem.id}
+          transition={layoutTransition}
+          className="inline-flex shrink-0"
         >
-          {activeItem.icon ?? null}
-        </ActionSwapIcon>
+          <ActionSwapIcon
+            value={activeItem.id}
+            animation={animation}
+            className="h-4 w-4"
+          >
+            {activeItem.icon ?? null}
+          </ActionSwapIcon>
+        </motion.span>
       ) : null}
       {iconOnly ? null : (
-        <ActionSwapText value={activeItem.id} animation={animation}>
-          {activeItem.label}
-        </ActionSwapText>
+        <motion.span
+          layout="position"
+          layoutDependency={activeItem.id}
+          transition={layoutTransition}
+          className="inline-flex max-w-full min-w-0"
+        >
+          <ActionSwapText value={activeItem.id} animation={animation}>
+            {activeItem.label}
+          </ActionSwapText>
+        </motion.span>
       )}
     </motion.button>
   );

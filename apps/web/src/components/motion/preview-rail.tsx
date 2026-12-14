@@ -8,36 +8,69 @@ import { EASE_OUT, SPRING_LAYOUT } from "#/lib/ease.ts";
 import { useDismiss } from "#/lib/hooks/use-dismiss.ts";
 import { useHoverGesture } from "#/lib/hooks/use-hover-gesture.ts";
 import { useTapGesture } from "#/lib/hooks/use-tap-gesture.ts";
+import { useMessages } from "#/lib/i18n.tsx";
 import { cn } from "#/lib/utils.ts";
 
+/** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
+export const previewRailMessages = {
+  label: "Section navigation",
+};
+
+export type PreviewRailMessages = typeof previewRailMessages;
+
 export interface PreviewRailItem {
+  /** Unique key, used for the active item and passed to `onActiveChange`. */
   id: string;
+  /** Title of the preview card and the tick's accessible name. */
   label: string;
+  /** Accessible name for the tick when it should differ from `label`. */
   ariaLabel?: string;
+  /** Muted text under the title in the preview card. */
   description?: ReactNode;
+  /** Makes the tick a link; on touch, the first tap shows the preview. */
   href?: string;
+  /** Link target for `href`. */
   target?: "_blank" | "_self" | "_parent" | "_top";
+  /** Link `rel`. Default: "noreferrer noopener" when `target` is "_blank" */
   rel?: string;
 }
 
 export interface PreviewRailProps {
+  /** Rail entries, each a tick with a preview card and an optional link. */
   items: PreviewRailItem[];
+  /** Accessible name for the rail's nav element. Default: "Section navigation" */
   label?: string;
+  /** Lay the ticks out in a column or a row. Default: "vertical" */
   orientation?: "vertical" | "horizontal";
+  /** The selected item id, for controlled use. */
   activeId?: string;
+  /** The initial selected item id when uncontrolled. Default: the first item. */
   defaultActiveId?: string;
+  /** Called with the item id when an item is selected. */
   onActiveChange?: (id: string) => void;
+  /** Called with the item when it is clicked or tapped. */
   onItemSelect?: (item: PreviewRailItem) => void;
+  /** Custom content for the hover card. Default: the item's label and description. */
   renderPreview?: (item: PreviewRailItem) => ReactNode;
+  /** Show a preview card beside the hovered or focused tick. Default: true */
   showPreview?: boolean;
+  /** Which side of the rail the vertical preview card sits on. Default: "after" */
   previewSide?: "before" | "after";
+  /** Keep the selected tick lit when nothing is hovered or focused. Default: false */
   highlightActive?: boolean;
+  /** Length of each tick's slot along the rail (px). Default: 24 */
   itemSize?: number;
   children?: ReactNode;
+  /** Classes merged onto the root element. */
   className?: string;
+  /** Classes merged onto the nav element that holds the ticks. */
   railClassName?: string;
+  /** Classes merged onto the layer that positions the preview cards. */
   previewContainerClassName?: string;
+  /** Classes merged onto the wrapper around the shown preview card. */
   previewClassName?: string;
+  /** Override any built-in string. */
+  labels?: Partial<PreviewRailMessages>;
 }
 
 /** Ticks shrink with their distance from the highlighted item. */
@@ -200,7 +233,7 @@ function PreviewLayer({
 
 export function PreviewRail({
   items,
-  label = "Section navigation",
+  label: labelProp,
   orientation = "vertical",
   activeId,
   defaultActiveId,
@@ -216,7 +249,10 @@ export function PreviewRail({
   railClassName,
   previewContainerClassName,
   previewClassName,
+  labels,
 }: PreviewRailProps) {
+  const t = useMessages("previewRail", previewRailMessages, labels);
+  const label = labelProp ?? t("label");
   const uid = useId();
   const reduce = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -292,7 +328,7 @@ export function PreviewRail({
         aria-label={label}
         onPointerLeave={(event) => {
           // A touch pointer leaves on lift, which would clear the tick the tap
-          // just chose — that one is cleared by the outside tap instead.
+          // just chose - that one is cleared by the outside tap instead.
           if (hover.leave(event)) {
             setHoveredId(null);
           }

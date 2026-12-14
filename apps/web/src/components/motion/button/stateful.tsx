@@ -7,19 +7,36 @@ import type { ReactNode, Ref } from "react";
 
 import { Check, Loader2, X } from "#/components/rune-icons.tsx";
 import { EASE_OUT, SPRING_SWAP } from "#/lib/ease.ts";
+import { useMessages } from "#/lib/i18n.tsx";
 
 import { Button } from "./base";
 import type { ButtonProps } from "./base";
 
 export type ButtonState = "idle" | "loading" | "success" | "error";
 
+/** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
+export const statefulButtonMessages = {
+  loading: "Loading",
+  success: "Done",
+  error: "Try again",
+};
+
+export type StatefulButtonMessages = typeof statefulButtonMessages;
+
 export interface StatefulButtonProps extends Omit<ButtonProps, "children"> {
+  /** Which state to show. Loading also disables the button. Default: "idle" */
   state?: ButtonState;
   children: ReactNode;
+  /** Text shown while loading. Default: "Loading" */
   loadingText?: ReactNode;
+  /** Text shown on success. Default: "Done" */
   successText?: ReactNode;
+  /** Text shown on error. Default: "Try again" */
   errorText?: ReactNode;
+  /** Trailing icon shown only while idle. */
   icon?: ReactNode;
+  /** Override any built-in string. */
+  labels?: Partial<StatefulButtonMessages>;
 }
 
 const CASCADE_STAGGER = 0.025;
@@ -148,6 +165,11 @@ function TextSlot({ value, children }: { value: string; children: ReactNode }) {
                   key={index}
                   custom={index * CASCADE_STAGGER}
                   variants={CASCADE_LETTER_VARIANTS}
+                  // Own states: a label that swaps away and straight back
+                  // re-enters mid-exit, and only owned targets are restored.
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
                   className="inline-block whitespace-pre will-change-[opacity,filter,transform]"
                 >
                   {char}
@@ -187,20 +209,22 @@ function TextSlot({ value, children }: { value: string; children: ReactNode }) {
 export function StatefulButton({
   state = "idle",
   children,
-  loadingText = "Loading",
-  successText = "Done",
-  errorText = "Try again",
+  loadingText,
+  successText,
+  errorText,
   icon,
+  labels,
   disabled,
   ref,
   ...rest
 }: StatefulButtonProps & { ref?: Ref<HTMLButtonElement> }) {
+  const t = useMessages("statefulButton", statefulButtonMessages, labels);
   const isBusy = state === "loading";
   const stateText = {
     idle: children,
-    loading: loadingText,
-    success: successText,
-    error: errorText,
+    loading: loadingText ?? t("loading"),
+    success: successText ?? t("success"),
+    error: errorText ?? t("error"),
   }[state];
   const textKey =
     typeof stateText === "string" ? `${state}-${stateText}` : state;
@@ -210,7 +234,6 @@ export function StatefulButton({
       ref={ref}
       disabled={disabled || isBusy}
       aria-busy={isBusy}
-      whileHover={undefined}
       {...rest}
     >
       <span

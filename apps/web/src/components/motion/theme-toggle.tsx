@@ -10,6 +10,7 @@ import { ActionSwapIcon } from "#/components/motion/action-swap.tsx";
 import { Moon, Sun } from "#/components/rune-icons.tsx";
 import { EASE_OUT_CSS } from "#/lib/ease.ts";
 import { useHydrated } from "#/lib/hooks/use-hydrated.ts";
+import { useMessages } from "#/lib/i18n.tsx";
 import { cn } from "#/lib/utils.ts";
 
 export type ThemeVariant = "rectangle" | "circle" | "circle-blur" | "blinds";
@@ -22,6 +23,14 @@ export type RectStart =
   | "center"
   | "bottom-up";
 
+/** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
+export const themeToggleMessages = {
+  switchToLight: "Switch to light mode",
+  switchToDark: "Switch to dark mode",
+};
+
+export type ThemeToggleMessages = typeof themeToggleMessages;
+
 export interface ThemeToggleProps extends Omit<
   ComponentPropsWithoutRef<"button">,
   "children" | "onClick"
@@ -30,7 +39,10 @@ export interface ThemeToggleProps extends Omit<
   variant?: ThemeVariant;
   /** Origin direction for the reveal. Default: "bottom-up". */
   start?: RectStart;
+  /** Classes merged onto the sun and moon icons. */
   iconClassName?: string;
+  /** Override any built-in string. */
+  labels?: Partial<ThemeToggleMessages>;
 }
 
 const VT_STYLE_ID = "beui-theme-toggle-vt";
@@ -39,6 +51,7 @@ const VT_STYLE_ID = "beui-theme-toggle-vt";
 // either EASE_OUT_CSS or a keyword. The circle variants keep the Material
 // standard curve because their reveal expands symmetrically rather than
 // decelerating. Durations differ per variant to match native OS mode switches.
+const CIRCLE_EASE_CSS = "cubic-bezier(0.4, 0, 0.2, 1)";
 const VT_CSS = `
 html[data-beui-vt="rect"]::view-transition-old(root) {
   animation: none;
@@ -55,11 +68,11 @@ html[data-beui-vt="circle-blur"]::view-transition-old(root) {
 }
 html[data-beui-vt="circle"]::view-transition-new(root) {
   mix-blend-mode: normal;
-  animation: beui-circle-reveal 700ms cubic-bezier(0.4, 0, 0.2, 1);
+  animation: beui-circle-reveal 700ms ${CIRCLE_EASE_CSS};
 }
 html[data-beui-vt="circle-blur"]::view-transition-new(root) {
   mix-blend-mode: normal;
-  animation: beui-circle-blur-reveal 700ms cubic-bezier(0.4, 0, 0.2, 1);
+  animation: beui-circle-blur-reveal 700ms ${CIRCLE_EASE_CSS};
 }
 html[data-beui-vt="blinds"]::view-transition-old(root) {
   animation: none;
@@ -67,7 +80,7 @@ html[data-beui-vt="blinds"]::view-transition-old(root) {
 }
 /* Slats: a masked band widens inside every 72px tile, so the new theme opens
    across the page like a shutter. The band edge has to be a registered custom
-   property — mask-image itself is not animatable, but it re-resolves every
+   property - mask-image itself is not animatable, but it re-resolves every
    frame the property ticks. mask-size fixes the tile at 72px rather than
    letting a repeating gradient's last stop define it, which is what keeps the
    20px soft edge from dragging the tile wider than the slat and leaving a
@@ -130,7 +143,12 @@ const CIRCLE_ORIGIN: Record<RectStart, string> = {
 export function useThemeToggle({
   variant = "rectangle",
   start = "bottom-up",
-}: { variant?: ThemeVariant; start?: RectStart } = {}) {
+}: {
+  /** Shape of the view transition reveal. Default: "rectangle" */
+  variant?: ThemeVariant;
+  /** Where the reveal starts. Ignored by "blinds". Default: "bottom-up" */
+  start?: RectStart;
+} = {}) {
   const { setTheme, resolvedTheme } = useTheme();
   const reduce = useReducedMotion() ?? false;
   const mounted = useHydrated();
@@ -172,9 +190,13 @@ export function useThemeToggle({
       }
     ).startViewTransition(() => setTheme(next));
 
-    vt.finished.finally(() => {
-      delete root.dataset.beuiVt;
-    });
+    vt.finished
+      .finally(() => {
+        delete root.dataset.beuiVt;
+      })
+      .catch(() => {
+        // Rejects only when setTheme throws; the theme stays as it was.
+      });
   };
 
   return { isDark, mounted, toggle };
@@ -185,16 +207,16 @@ export function ThemeToggle({
   start = "bottom-up",
   className,
   iconClassName,
+  labels,
   ...rest
 }: ThemeToggleProps) {
+  const t = useMessages("themeToggle", themeToggleMessages, labels);
   const { isDark, mounted, toggle } = useThemeToggle({ variant, start });
 
   return (
     <button
       type="button"
-      aria-label={
-        mounted && isDark ? "Switch to light mode" : "Switch to dark mode"
-      }
+      aria-label={t(mounted && isDark ? "switchToLight" : "switchToDark")}
       onClick={toggle}
       className={cn(
         "flex cursor-pointer items-center justify-center",

@@ -3,10 +3,11 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { HTMLMotionProps } from "motion/react";
 import { useCallback, useRef, useState } from "react";
-import type { PointerEvent, ReactNode, Ref } from "react";
+import type { MouseEvent, PointerEvent, ReactNode, Ref } from "react";
 
 import { EASE_OUT, SPRING_PRESS } from "#/lib/ease.ts";
-import { useHoverCapable } from "#/lib/hooks/use-hover-capable.ts";
+import { useSound } from "#/lib/sound.tsx";
+import { pressSound } from "#/lib/sounds/press.ts";
 import { cn } from "#/lib/utils.ts";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "outline";
@@ -16,11 +17,16 @@ export interface ButtonProps extends Omit<
   HTMLMotionProps<"button">,
   "children"
 > {
+  /** Visual style: filled, card, ghost or outline. Default: "primary" */
   variant?: ButtonVariant;
+  /** Height and padding; "icon" is a square icon-only button. Default: "md" */
   size?: ButtonSize;
+  /** Scale while pressed. Default 0.97: subtle, so the press reads as feedback, not a squash. */
   pressScale?: number;
   /** Spawn a Material-style ripple from the press point. On by default. */
   ripple?: boolean;
+  /** Play a soft press sound. Off by default; a `SoundProvider` can mute it app-wide. */
+  sound?: boolean;
   children?: ReactNode;
 }
 
@@ -28,8 +34,11 @@ export interface ButtonLinkProps extends Omit<
   HTMLMotionProps<"a">,
   "children"
 > {
+  /** Visual style: filled, card, ghost or outline. Default: "primary" */
   variant?: ButtonVariant;
+  /** Height and padding; "icon" is a square icon-only link. Default: "md" */
   size?: ButtonSize;
+  /** Scale while pressed. Default 0.97. */
   pressScale?: number;
   /** Spawn a Material-style ripple from the press point. On by default. */
   ripple?: boolean;
@@ -46,16 +55,16 @@ interface Ripple {
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
   primary: "bg-primary text-primary-foreground hover:bg-primary/90",
   secondary: "border border-border bg-card text-foreground hover:border-border",
-  ghost: "text-muted-foreground hover:text-foreground hover:bg-primary/5",
+  ghost: "text-muted-foreground hover:text-foreground hover:bg-muted/60",
   outline:
-    "border border-border bg-transparent text-foreground hover:bg-primary/5",
+    "border border-border bg-transparent text-foreground hover:bg-muted/60",
 };
 
 const SIZE_CLASS: Record<ButtonSize, string> = {
   sm: "h-8 px-3 text-xs gap-1.5 rounded-full",
   md: "h-10 px-5 text-sm gap-2 rounded-full",
   lg: "h-12 px-6 text-base gap-2 rounded-full",
-  icon: "h-8 w-8 rounded-lg",
+  icon: "h-8 w-8 rounded-full",
 };
 
 const useRipple = (enabled: boolean) => {
@@ -103,7 +112,7 @@ const useRipple = (enabled: boolean) => {
               x: "-50%",
               y: "-50%",
             }}
-            transition={{ duration: 1.6, ease: EASE_OUT }}
+            transition={{ duration: 0.8, ease: EASE_OUT }}
             onAnimationComplete={() => {
               setRipples((prev) =>
                 prev.filter((item) => item.id !== ripple.id)
@@ -121,19 +130,23 @@ const useRipple = (enabled: boolean) => {
 export function Button({
   variant = "primary",
   size = "md",
-  pressScale = 0.93,
+  pressScale = 0.97,
   ripple = true,
+  sound = false,
   className,
   children,
   onPointerDown,
+  onClick,
   ref,
   ...rest
 }: ButtonProps & { ref?: Ref<HTMLButtonElement> }) {
   const reduce = useReducedMotion();
-  const canHover = useHoverCapable();
   const { spawn, layer, clip } = useRipple(ripple);
+  const play = useSound(pressSound, { enabled: sound });
 
   return (
+    // Hover changes colour only: a hover scale blurs the label, and buttons
+    // are hovered far too often for movement to earn its place.
     <motion.button
       ref={ref}
       className={cn(
@@ -147,12 +160,19 @@ export function Button({
       )}
       transition={SPRING_PRESS}
       type="button"
-      whileHover={reduce || !canHover ? undefined : { scale: 1.02 }}
       whileTap={reduce ? undefined : { scale: pressScale }}
       {...rest}
       onPointerDown={(event) => {
+        play();
         spawn(event);
         onPointerDown?.(event);
+      }}
+      onClick={(event: MouseEvent<HTMLButtonElement>) => {
+        // `detail` is 0 for a click the keyboard made; a pointer press already sounded.
+        if (event.detail === 0) {
+          play();
+        }
+        onClick?.(event);
       }}
     >
       {layer}
@@ -164,7 +184,7 @@ export function Button({
 export function ButtonLink({
   variant = "primary",
   size = "md",
-  pressScale = 0.93,
+  pressScale = 0.97,
   ripple = true,
   className,
   children,
@@ -173,7 +193,6 @@ export function ButtonLink({
   ...rest
 }: ButtonLinkProps & { ref?: Ref<HTMLAnchorElement> }) {
   const reduce = useReducedMotion();
-  const canHover = useHoverCapable();
   const { spawn, layer, clip } = useRipple(ripple);
 
   return (
@@ -188,7 +207,6 @@ export function ButtonLink({
         className
       )}
       transition={SPRING_PRESS}
-      whileHover={reduce || !canHover ? undefined : { scale: 1.02 }}
       whileTap={reduce ? undefined : { scale: pressScale }}
       {...rest}
       onPointerDown={(event) => {

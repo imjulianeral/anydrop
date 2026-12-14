@@ -1,6 +1,7 @@
 "use client";
 // beui.dev/components/blocks/swipeable-list
 
+import { Ellipsis } from "lucide-react";
 import {
   animate,
   motion,
@@ -9,15 +10,26 @@ import {
 } from "motion/react";
 import type { PanInfo } from "motion/react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
+import { useMessages } from "#/lib/i18n.tsx";
 import { TOUCH_GESTURE_CONTENT_CLASS } from "#/lib/touch.ts";
 import { cn } from "#/lib/utils.ts";
+
+/** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
+export const swipeableListMessages = {
+  actionsFor: "Actions for {title}",
+  showActions: "Show actions",
+};
+
+export type SwipeableListMessages = typeof swipeableListMessages;
 
 export type SwipeSide = "left" | "right";
 
 export interface SwipeableListValue {
+  /** The `id` of the open row. */
   id: string;
+  /** Which action rail is revealed on the open row. */
   side: SwipeSide;
 }
 
@@ -30,13 +42,21 @@ export type SwipeActionTone =
   | "danger";
 
 export interface SwipeAction {
+  /** Unique key for the action within its row. */
   id: string;
+  /** Screen-reader name of the button; strings also become its `aria-label`. */
   label: ReactNode;
+  /** Icon shown inside the round action button. */
   icon?: ReactNode;
+  /** Icon color for the action. Default: "neutral" */
   tone?: SwipeActionTone;
+  /** Dims the button and blocks presses. */
   disabled?: boolean;
+  /** Close the row after this action runs. Default: the list's `closeOnAction`. */
   closeOnAction?: boolean;
+  /** Called with the row when this action is pressed, before `onAction`. */
   onClick?: (item: SwipeableListItem) => void;
+  /** Render the action's button yourself, in place of the round icon button. */
   renderButton?: (props: {
     actionWidth: number;
     focusable: boolean;
@@ -46,47 +66,80 @@ export interface SwipeAction {
 }
 
 export interface SwipeableListItem {
+  /** Unique key for the row, also used in `value`. */
   id: string;
+  /** Accessible name for the row and its actions button, when `title` is not a string. */
   ariaLabel?: string;
+  /** Main line of the row; a string also names its actions button. */
   title?: ReactNode;
+  /** Muted line under the title. */
   description?: ReactNode;
+  /** Small trailing content at the row end, such as a time. */
   meta?: ReactNode;
+  /** Content before the text, such as an avatar or icon. */
   leading?: ReactNode;
+  /** Custom row content in place of the default layout. */
   content?: ReactNode;
+  /** Actions revealed on the left edge by swiping right. */
   leftActions?: SwipeAction[];
+  /** Actions revealed on the right edge by swiping left. */
   rightActions?: SwipeAction[];
+  /** Dims the row and turns off swiping and its actions button. */
   disabled?: boolean;
 }
 
 export interface SwipeableListClassNames {
+  /** Classes for the list wrapper. */
   root?: string;
+  /** Classes for each row's outer frame. */
   item?: string;
+  /** Classes for the layer behind the row that holds the actions. */
   rail?: string;
+  /** Classes for each action button. */
   action?: string;
+  /** Classes for the draggable card on top of the actions. */
   surface?: string;
+  /** Classes for the wrapper around `leading`. */
   leading?: string;
+  /** Classes for the column that holds the title and description. */
   content?: string;
+  /** Classes for the title line. */
   title?: string;
+  /** Classes for the description line. */
   description?: string;
+  /** Classes for the trailing meta content. */
   meta?: string;
 }
 
 export interface SwipeableListProps {
+  /** Rows to render, each with optional left and right swipe actions. */
   items: SwipeableListItem[];
+  /** The open row and side, or null when all are closed, for controlled use. */
   value?: SwipeableListValue | null;
+  /** The initially open row and side when uncontrolled. Default: null */
   defaultValue?: SwipeableListValue | null;
+  /** Called with the open row and side, or null, when a row opens or closes. */
   onValueChange?: (value: SwipeableListValue | null) => void;
+  /** Called with the row, action and side when an action button is pressed. */
   onAction?: (payload: {
     item: SwipeableListItem;
     action: SwipeAction;
     side: SwipeSide;
   }) => void;
+  /** Width of each revealed action button (px). Default: 56 */
   actionWidth?: number;
+  /** Minimum drag distance that opens a row on release (px). Default: 34 */
   revealThreshold?: number;
+  /** Close the row after one of its actions runs. Default: true */
   closeOnAction?: boolean;
+  /** Classes merged onto the root element. */
   className?: string;
+  /** Classes for each inner part, such as rows, rails, actions and text. */
   classNames?: SwipeableListClassNames;
+  /** Custom content for a row's surface, in place of its title and description. */
   renderItem?: (item: SwipeableListItem) => ReactNode;
+  /** Override any built-in string. */
+  labels?: Partial<SwipeableListMessages>;
 }
 
 // Distance-based release spring keeps short rebounds and full reveals feeling
@@ -126,7 +179,7 @@ function useControllableSwipeValue({
 }) {
   const [internalValue, setInternalValue] = useState(defaultValue ?? null);
   const isControlled = value !== undefined;
-  const currentValue = value ?? internalValue;
+  const currentValue = isControlled ? value : internalValue;
 
   const setValue = useCallback(
     (next: SwipeableListValue | null) => {
@@ -144,21 +197,6 @@ function useControllableSwipeValue({
 
 function isActionableSide(value: number, sideWidth: number) {
   return sideWidth > 0 && Math.abs(value) > 0;
-}
-
-/** Row offset that reveals the actions on `side`, or 0 when closed. */
-function swipeOffset(
-  side: SwipeSide | null,
-  leftWidth: number,
-  rightWidth: number
-) {
-  if (side === "left") {
-    return leftWidth;
-  }
-  if (side === "right") {
-    return -rightWidth;
-  }
-  return 0;
 }
 
 function clampReleaseVelocity(velocity: number) {
@@ -222,6 +260,21 @@ function SwipeActionButton({
   );
 }
 
+/** Row offset that reveals the actions on `side`, or 0 when closed. */
+function swipeOffset(
+  side: SwipeSide | null,
+  leftWidth: number,
+  rightWidth: number
+) {
+  if (side === "left") {
+    return leftWidth;
+  }
+  if (side === "right") {
+    return -rightWidth;
+  }
+  return 0;
+}
+
 function SwipeableListRow({
   item,
   actionWidth,
@@ -232,6 +285,7 @@ function SwipeableListRow({
   onAction,
   classNames,
   renderItem,
+  labels,
 }: {
   item: SwipeableListItem;
   actionWidth: number;
@@ -242,9 +296,16 @@ function SwipeableListRow({
   onAction?: SwipeableListProps["onAction"];
   classNames?: SwipeableListClassNames;
   renderItem?: (item: SwipeableListItem) => ReactNode;
+  labels?: Partial<SwipeableListMessages>;
 }) {
+  const t = useMessages("swipeableList", swipeableListMessages, labels);
   const reduce = useReducedMotion();
-  const surfaceRef = useRef<HTMLDivElement>(null);
+  const railId = useId();
+  const railRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  // Set when the keyboard opens a side, so focus follows into its actions once
+  // the rail stops being inert.
+  const focusActions = useRef(false);
   const x = useMotionValue(0);
   const animationRef = useRef<{ stop: () => void } | null>(null);
   const commandedTargetRef = useRef(0);
@@ -253,7 +314,6 @@ function SwipeableListRow({
   const leftWidth = leftActions.length * actionWidth;
   const rightWidth = rightActions.length * actionWidth;
   const openSide = openValue?.id === item.id ? openValue.side : null;
-  const actionHintId = useId();
   const targetX = swipeOffset(openSide, leftWidth, rightWidth);
 
   const settleX = useCallback(
@@ -374,11 +434,68 @@ function SwipeableListRow({
       onAction?.({ item, action, side });
 
       if (action.closeOnAction ?? closeOnAction) {
+        // The rail turns inert as the row closes; keep focus on the row.
+        if (railRef.current?.contains(document.activeElement)) {
+          toggleRef.current?.focus();
+        }
         snapTo(null);
       }
     },
     [closeOnAction, item, onAction, snapTo]
   );
+
+  useEffect(() => {
+    if (!openSide || !focusActions.current) {
+      return;
+    }
+    focusActions.current = false;
+    railRef.current
+      ?.querySelector<HTMLButtonElement>(
+        `[data-side="${openSide}"] button:not(:disabled)`
+      )
+      ?.focus();
+  }, [openSide]);
+
+  const hasActions = leftWidth > 0 || rightWidth > 0;
+  const openFromKeyboard = (side: SwipeSide) => {
+    if ((side === "left" ? leftWidth : rightWidth) === 0) {
+      return;
+    }
+    focusActions.current = true;
+    snapTo(side);
+  };
+
+  // Keyboard stand-in for the swipe: the arrow keys move the row the way a
+  // swipe would, Enter or Space opens the trailing actions, and Escape closes.
+  const onToggleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      if (openSide === "left") {
+        snapTo(null);
+      } else {
+        openFromKeyboard("right");
+      }
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      if (openSide === "right") {
+        snapTo(null);
+      } else {
+        openFromKeyboard("left");
+      }
+    } else if (event.key === "Escape" && openSide) {
+      event.preventDefault();
+      snapTo(null);
+    }
+  };
+
+  const onRailKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Escape") {
+      return;
+    }
+    event.preventDefault();
+    toggleRef.current?.focus();
+    snapTo(null);
+  };
 
   return (
     <div
@@ -390,22 +507,20 @@ function SwipeableListRow({
     >
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape from an action button bubbles here to close the row. */}
       <div
+        ref={railRef}
+        id={railId}
         aria-hidden={!openSide}
         inert={!openSide}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            snapTo(null);
-            surfaceRef.current?.focus();
-          }
-        }}
+        onKeyDown={onRailKeyDown}
         className={cn(
           "absolute inset-0 z-0 flex overflow-hidden rounded-2xl",
           classNames?.rail
         )}
       >
-        <div className="flex h-full overflow-hidden rounded-l-2xl">
+        <div
+          data-side="left"
+          className="flex h-full overflow-hidden rounded-l-2xl"
+        >
           {leftActions.map((action) => (
             <SwipeActionButton
               key={action.id}
@@ -418,7 +533,10 @@ function SwipeableListRow({
             />
           ))}
         </div>
-        <div className="ml-auto flex h-full overflow-hidden rounded-r-2xl">
+        <div
+          data-side="right"
+          className="ml-auto flex h-full overflow-hidden rounded-r-2xl"
+        >
           {rightActions.map((action) => (
             <SwipeActionButton
               key={action.id}
@@ -433,43 +551,10 @@ function SwipeableListRow({
         </div>
       </div>
 
-      <span id={actionHintId} hidden>
-        Press the right or left arrow key to reveal actions.
-      </span>
       <motion.div
-        ref={surfaceRef}
-        data-swipeable-row
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- <fieldset> brings form styling to a draggable row.
         role="group"
         aria-label={item.ariaLabel}
-        aria-describedby={leftWidth || rightWidth ? actionHintId : undefined}
-        tabIndex={item.disabled || !(leftWidth || rightWidth) ? -1 : 0}
-        onKeyDown={(event) => {
-          if (event.target !== event.currentTarget) {
-            return;
-          }
-          let side: SwipeSide | null = null;
-          if (event.key === "ArrowRight" && leftWidth > 0) {
-            side = "left";
-          } else if (event.key === "ArrowLeft" && rightWidth > 0) {
-            side = "right";
-          }
-          if (side) {
-            event.preventDefault();
-            snapTo(side);
-            requestAnimationFrame(() => {
-              surfaceRef.current?.parentElement
-                ?.querySelector<HTMLButtonElement>(
-                  `[data-swipe-action="${side}"]`
-                )
-                ?.focus();
-            });
-          } else if (event.key === "Escape" && openSide) {
-            event.preventDefault();
-            event.stopPropagation();
-            snapTo(null);
-          }
-        }}
         drag={item.disabled ? false : "x"}
         dragConstraints={{ left: -rightWidth, right: leftWidth }}
         dragElastic={0.04}
@@ -493,6 +578,28 @@ function SwipeableListRow({
           : (item.content ?? (
               <SwipeableRowContent item={item} classNames={classNames} />
             ))}
+        {hasActions && !item.disabled ? (
+          // Only visible while focused from the keyboard; pointers swipe.
+          <button
+            ref={toggleRef}
+            type="button"
+            aria-label={toggleLabel(item, t)}
+            aria-expanded={openSide !== null}
+            aria-controls={railId}
+            onClick={() =>
+              openSide
+                ? snapTo(null)
+                : openFromKeyboard(rightWidth > 0 ? "right" : "left")
+            }
+            onKeyDown={onToggleKeyDown}
+            className={cn(
+              "bg-muted text-muted-foreground sr-only grid place-items-center rounded-full outline-none",
+              "focus-visible:ring-ring focus-visible:not-sr-only focus-visible:absolute focus-visible:top-1/2 focus-visible:right-3 focus-visible:h-8 focus-visible:w-8 focus-visible:-translate-y-1/2 focus-visible:ring-2"
+            )}
+          >
+            <Ellipsis aria-hidden className="h-4 w-4" />
+          </button>
+        ) : null}
       </motion.div>
     </div>
   );
@@ -510,6 +617,7 @@ export function SwipeableList({
   className,
   classNames,
   renderItem,
+  labels,
 }: SwipeableListProps) {
   const [openValue, setOpenValue] = useControllableSwipeValue({
     value,
@@ -533,10 +641,20 @@ export function SwipeableList({
           onAction={onAction}
           classNames={classNames}
           renderItem={renderItem}
+          labels={labels}
         />
       ))}
     </div>
   );
+}
+
+function toggleLabel(
+  item: SwipeableListItem,
+  t: ReturnType<typeof useMessages<SwipeableListMessages>>
+) {
+  const title =
+    item.ariaLabel ?? (typeof item.title === "string" ? item.title : null);
+  return title ? t("actionsFor", { title }) : t("showActions");
 }
 
 function SwipeableRowContent({

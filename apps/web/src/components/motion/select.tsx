@@ -1,7 +1,17 @@
 "use client";
+/* oxlint-disable shadcn/no-inline-styles -- The unfold drives radii, clip, opacity and offset from motion values, which Motion only animates through style. */
 
-import { motion, useReducedMotion } from "motion/react";
-import type { Transition, Variants } from "motion/react";
+import { Check, ChevronDown } from "lucide-react";
+import {
+  AnimatePresence,
+  animate,
+  motion,
+  useMotionValue,
+  useMotionValueEvent,
+  useReducedMotion,
+  useTransform,
+} from "motion/react";
+import type { MotionValue, Transition, Variants } from "motion/react";
 import {
   createContext,
   useCallback,
@@ -15,27 +25,63 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 
-import { Check, ChevronDown } from "#/components/rune-icons.tsx";
+import {
+  MENU_ITEM_CLASS,
+  MenuItemHighlight,
+} from "#/components/motion/menu/menu-item-highlight.tsx";
 import { EASE_OUT } from "#/lib/ease.ts";
+import { useDismiss } from "#/lib/hooks/use-dismiss.ts";
+import type { DismissReason } from "#/lib/hooks/use-dismiss.ts";
+import { useListbox } from "#/lib/hooks/use-listbox.ts";
+import type { ListboxRow } from "#/lib/hooks/use-listbox.ts";
+import { useSound } from "#/lib/sound.tsx";
+import { closeSound } from "#/lib/sounds/close.ts";
+import { openSound } from "#/lib/sounds/open.ts";
+import { selectSound } from "#/lib/sounds/select.ts";
 import { cn } from "#/lib/utils.ts";
 
-const INSTANT_TRANSITION: Transition = { duration: 0 };
-
-// Spring with bounce powers the unfold/separation; per-property timings in the
-// content choreograph it (see SelectContent). Mirrors bouncy-accordion's feel.
-const CHEVRON_TRANSITION: Transition = {
+// One progress value drives the surface, gap, corners and chevron. This short
+// spring suits the full reveal distance; each reader clamps its small internal
+// overshoot, so all visible endpoints settle together. Rows share a short
+// reveal so long lists have no late entries.
+const UNFOLD_SPRING = {
   type: "spring",
-  duration: 0.4,
-  bounce: 0.3,
-};
+  visualDuration: 0.2,
+  bounce: 0.12,
+} as const;
+// Exits are faster than entrances: the panel folds back on a short ease.
+const UNFOLD_EXIT = { duration: 0.15, ease: EASE_OUT } as const;
+// Opened or closed from the keyboard: no motion at all.
+const INSTANT = { duration: 0 } as const;
+// The trigger's label rolls when the value changes: the old one rises out,
+// faster than the new one rises in, with a 2px blur that hides the overlap.
+const LABEL_IN = { duration: 0.18, ease: EASE_OUT } as const;
+const LABEL_OUT = { duration: 0.12, ease: EASE_OUT } as const;
+// The trigger is a pill (half its h-10 height). The panel is rounded-2xl, the
+// radius every floating list in the library uses.
+const TRIGGER_RADIUS = 20;
+const PANEL_RADIUS = 16;
+// How far the open panel sits from the trigger once it has pulled away.
+const GAP = 8;
+// The surface starts as a thin lip flush against the trigger's edge.
+const LIP = 8;
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-const LIST_VARIANTS: Variants = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.035, delayChildren: 0.05 } },
-};
+// `custom` is the instant flag: rows of a list opened from the keyboard are
+// simply there, like the panel around them.
 const ITEM_VARIANTS: Variants = {
-  hidden: { opacity: 0, y: -6, filter: "blur(3px)" },
-  show: { opacity: 1, y: 0, filter: "blur(0px)" },
+  // A shared short reveal keeps late rows in long, scrolled lists ready with
+  // the surface. Per-index staggering can delay visible rows by over a second.
+  hidden: (instant = false) => ({
+    opacity: 0,
+    y: -4,
+    transition: instant ? INSTANT : { duration: 0.08, ease: EASE_OUT },
+  }),
+  show: (instant = false) => ({
+    opacity: 1,
+    y: 0,
+    transition: instant ? INSTANT : { duration: 0.12, ease: EASE_OUT },
+  }),
 };
 
 type Placement = "bottom" | "top";
@@ -43,12 +89,19 @@ type Placement = "bottom" | "top";
 interface SelectContextValue {
   value: string | undefined;
   open: boolean;
-  setOpen: (open: boolean) => void;
-  select: (value: string) => void;
-  register: (value: string, label: string) => void;
+  /** `instant` skips the unfold: the keyboard asked for it. */
+  setOpen: (open: boolean, quiet?: boolean, instant?: boolean) => void;
+  select: (value: string, instant?: boolean) => void;
+  register: (value: string, label: string, disabled: boolean) => void;
   unregister: (value: string) => void;
   labelFor: (value: string | undefined) => string | undefined;
+  rows: ListboxRow[];
+  /** Closes the panel; focus inside it returns to the trigger. */
+  close: (quiet?: boolean, instant?: boolean) => void;
+  /** Whether the latest open or close skips its animation. */
+  instant: boolean;
   reduce: boolean;
+  progress: MotionValue<number>;
   triggerId: string;
   listId: string;
   disabled: boolean;
@@ -57,6 +110,19 @@ interface SelectContextValue {
 }
 
 const SelectContext = createContext<SelectContextValue | null>(null);
+// The active option (resolved during render by the content), whether its
+// highlight glides (after the pointer) or jumps (after a key), and how a
+// pointer resting on an option makes it the active one.
+interface ActiveOption {
+  activeId: string | undefined;
+  glide: boolean;
+  setActive: (id: string) => void;
+}
+const ActiveOptionContext = createContext<ActiveOption>({
+  activeId: undefined,
+  glide: true,
+  setActive: () => null,
+});
 
 function useSelectContext(component: string) {
   const ctx = useContext(SelectContext);
@@ -67,12 +133,15 @@ function useSelectContext(component: string) {
 }
 
 export interface SelectProps {
+  /** The selected value, for controlled use. */
   value?: string;
+  /** The initial value when uncontrolled. */
   defaultValue?: string;
+  /** Called with the new value when an option is picked. */
   onValueChange?: (value: string) => void;
   /**
    * Controlled open state of the panel. A layout that stacks selects can hold
-   * this to keep exactly one panel open — the panel is absolutely positioned
+   * this to keep exactly one panel open - the panel is absolutely positioned
    * inside its field, so two open at once paint over each other's options.
    */
   open?: boolean;
@@ -84,7 +153,11 @@ export interface SelectProps {
    * which one is open to paint it above its neighbours.
    */
   onOpenChange?: (open: boolean) => void;
+  /** Disables the trigger so the panel cannot open. Default: false */
   disabled?: boolean;
+  /** Play open and close swishes and a select on a pick. Off by default; a `SoundProvider` can mute it app-wide. */
+  sound?: boolean;
+  /** Classes merged onto the root element. */
   className?: string;
   children: ReactNode;
 }
@@ -97,6 +170,7 @@ export function Select({
   defaultOpen = false,
   onOpenChange,
   disabled = false,
+  sound = false,
   className,
   children,
 }: SelectProps) {
@@ -105,38 +179,85 @@ export function Select({
   const rootRef = useRef<HTMLDivElement>(null);
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const [internal, setInternal] = useState(defaultValue);
-  const [labels, setLabels] = useState<Map<string, string>>(new Map());
+  const [labels, setLabels] = useState<
+    Map<string, { label: string; disabled: boolean }>
+  >(new Map());
   const [placement, setPlacement] = useState<Placement>("bottom");
+  const [instant, setInstant] = useState(false);
 
   const controlled = value !== undefined;
   const current = controlled ? value : internal;
   const openControlled = openProp !== undefined;
   const open = openControlled ? openProp : internalOpen;
+  const progress = useMotionValue(open ? 1 : 0);
 
+  const playOpen = useSound(openSound, { enabled: sound });
+  const playClose = useSound(closeSound, { enabled: sound });
+  const playSelect = useSound(selectSound, { enabled: sound });
+
+  // `quiet` skips the close sweep when a pick already made its own sound.
   const setOpen = useCallback(
-    (next: boolean) => {
+    (next: boolean, quiet = false, now = false) => {
+      if (next !== open) {
+        if (!quiet) {
+          if (next) {
+            playOpen();
+          } else {
+            playClose();
+          }
+        }
+        setInstant(now);
+      }
       if (!openControlled) {
         setInternalOpen(next);
       }
       onOpenChange?.(next);
     },
-    [onOpenChange, openControlled]
+    [onOpenChange, openControlled, open, playOpen, playClose]
+  );
+
+  // The panel turns inert as it closes, which would drop focus held inside it
+  // on the page body. Hand it back to the trigger before that happens.
+  const close = useCallback(
+    (quiet = false, now = false) => {
+      const trigger = document.querySelector<HTMLElement>(
+        `#${CSS.escape(`${baseId}-trigger`)}`
+      );
+      if (
+        rootRef.current?.contains(document.activeElement) &&
+        document.activeElement !== trigger
+      ) {
+        trigger?.focus();
+      }
+      setOpen(false, quiet, now);
+    },
+    [baseId, setOpen]
   );
 
   const select = useCallback(
-    (next: string) => {
+    (next: string, now = false) => {
+      playSelect();
       if (!controlled) {
         setInternal(next);
       }
       onValueChange?.(next);
-      setOpen(false);
+      close(true, now);
     },
-    [controlled, onValueChange, setOpen]
+    [controlled, onValueChange, close, playSelect]
   );
 
-  const register = useCallback((v: string, label: string) => {
-    setLabels((m) => (m.get(v) === label ? m : new Map(m).set(v, label)));
-  }, []);
+  const register = useCallback(
+    (v: string, label: string, isDisabled: boolean) => {
+      setLabels((m) => {
+        const entry = m.get(v);
+        if (entry?.label === label && entry.disabled === isDisabled) {
+          return m;
+        }
+        return new Map(m).set(v, { label, disabled: isDisabled });
+      });
+    },
+    []
+  );
   const unregister = useCallback((v: string) => {
     setLabels((m) => {
       if (!m.has(v)) {
@@ -148,24 +269,34 @@ export function Select({
     });
   }, []);
 
-  // close on outside pointer / escape
+  // Reduced motion has no travel, so the progress only carries a short fade.
   useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    const onPointer = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onPointer);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onPointer);
-    };
-  }, [open, setOpen]);
+    const animation = animate(
+      progress,
+      open ? 1 : 0,
+      unfoldTransition({ instant, reduce, open })
+    );
+    return () => animation.stop();
+  }, [open, progress, reduce, instant]);
+
+  // Escape hands focus back to the trigger and closes at once; an outside
+  // press leaves focus where the press put it and folds the panel away.
+  const dismiss = useCallback(
+    (reason: DismissReason) =>
+      reason === "escape" ? close(false, true) : setOpen(false),
+    [close, setOpen]
+  );
+  useDismiss(open, dismiss, rootRef);
+
+  const rows = useMemo(
+    () =>
+      Array.from(labels, ([id, entry]) => ({
+        id,
+        label: entry.label,
+        disabled: entry.disabled,
+      })),
+    [labels]
+  );
 
   const ctx = useMemo<SelectContextValue>(
     () => ({
@@ -175,8 +306,12 @@ export function Select({
       select,
       register,
       unregister,
-      labelFor: (v) => (v === undefined ? undefined : labels.get(v)),
+      labelFor: (v) => (v === undefined ? undefined : labels.get(v)?.label),
+      rows,
+      close,
+      instant,
       reduce,
+      progress,
       triggerId: `${baseId}-trigger`,
       listId: `${baseId}-list`,
       disabled,
@@ -191,7 +326,11 @@ export function Select({
       register,
       unregister,
       labels,
+      rows,
+      close,
+      instant,
       reduce,
+      progress,
       baseId,
       disabled,
       placement,
@@ -208,6 +347,7 @@ export function Select({
 }
 
 export interface SelectTriggerProps {
+  /** Classes merged onto the trigger button. */
   className?: string;
   children: ReactNode;
 }
@@ -215,13 +355,17 @@ export interface SelectTriggerProps {
 export function SelectTrigger({ className, children }: SelectTriggerProps) {
   const ctx = useSelectContext("SelectTrigger");
   const isTop = ctx.placement === "top";
-  // edge facing the panel flattens then rounds; the far edge stays rounded.
-  // All four corners are specified so none gets stranded when placement flips.
-  const kf = ctx.open ? [0, 0, 12] : [12, 0, 12];
-  const cornerTransition: Transition = ctx.open
-    ? { duration: 0.6, times: [0, 0.4, 1], ease: EASE_OUT }
-    : { duration: 0.42, times: [0, 0.5, 1], ease: EASE_OUT };
-  const kfT: Transition = ctx.reduce ? { duration: 0 } : cornerTransition;
+  // The edge facing the panel flattens while the panel is attached to it and
+  // rounds back as the panel pulls away - the two pinch apart - on the same
+  // curve the panel moves on. The far edge stays rounded.
+  const nearRadius = useTransform(
+    ctx.progress,
+    [0, 0.2, 0.4, 1],
+    [TRIGGER_RADIUS, 0, 0, TRIGGER_RADIUS]
+  );
+  const rotate = useTransform(ctx.progress, (p) =>
+    ctx.reduce ? Number(ctx.open) * 180 : Math.min(1, Math.max(0, p)) * 180
+  );
   return (
     <motion.button
       type="button"
@@ -230,24 +374,28 @@ export function SelectTrigger({ className, children }: SelectTriggerProps) {
       aria-haspopup="listbox"
       aria-expanded={ctx.open}
       aria-controls={ctx.listId}
-      onClick={() => ctx.setOpen(!ctx.open)}
-      // Gooey: the edge facing the panel snaps flat (panel attached) then rounds
-      // back once the panel pulls away — the two pinch apart.
-      initial={false}
-      animate={{
-        borderTopLeftRadius: isTop ? kf : 12,
-        borderTopRightRadius: isTop ? kf : 12,
-        borderBottomLeftRadius: isTop ? 12 : kf,
-        borderBottomRightRadius: isTop ? 12 : kf,
+      // `detail` is 0 for a click the keyboard made (Enter, Space): no unfold.
+      onClick={(event) => ctx.setOpen(!ctx.open, false, event.detail === 0)}
+      onKeyDown={(event) => {
+        if (
+          !ctx.open &&
+          (event.key === "ArrowDown" || event.key === "ArrowUp")
+        ) {
+          event.preventDefault();
+          ctx.setOpen(true, false, true);
+        }
       }}
-      transition={{
-        borderTopLeftRadius: isTop ? kfT : INSTANT_TRANSITION,
-        borderTopRightRadius: isTop ? kfT : INSTANT_TRANSITION,
-        borderBottomLeftRadius: isTop ? INSTANT_TRANSITION : kfT,
-        borderBottomRightRadius: isTop ? INSTANT_TRANSITION : kfT,
+      style={{
+        borderTopLeftRadius: ctx.reduce || !isTop ? TRIGGER_RADIUS : nearRadius,
+        borderTopRightRadius:
+          ctx.reduce || !isTop ? TRIGGER_RADIUS : nearRadius,
+        borderBottomLeftRadius:
+          ctx.reduce || isTop ? TRIGGER_RADIUS : nearRadius,
+        borderBottomRightRadius:
+          ctx.reduce || isTop ? TRIGGER_RADIUS : nearRadius,
       }}
       className={cn(
-        "border-border bg-background text-foreground relative z-10 flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm transition-colors outline-none",
+        "border-border bg-background text-foreground relative z-10 flex h-10 w-full items-center justify-between gap-2 border px-4 text-sm transition-colors outline-none",
         "focus-visible:ring-foreground/20 hover:border-(--color-border-strong) focus-visible:ring-2",
         "disabled:pointer-events-none disabled:opacity-50",
         className
@@ -256,8 +404,7 @@ export function SelectTrigger({ className, children }: SelectTriggerProps) {
       {children}
       <motion.span
         aria-hidden
-        animate={{ rotate: ctx.open ? 180 : 0 }}
-        transition={ctx.reduce ? { duration: 0 } : CHEVRON_TRANSITION}
+        style={{ rotate }}
         className="text-muted-foreground"
       >
         <ChevronDown className="h-4 w-4" />
@@ -267,110 +414,108 @@ export function SelectTrigger({ className, children }: SelectTriggerProps) {
 }
 
 export interface SelectValueProps {
+  /** Text shown while nothing is selected. Default: "Select" */
   placeholder?: string;
+  /** Classes merged onto the label wrapper. */
   className?: string;
 }
 
 export function SelectValue({ placeholder, className }: SelectValueProps) {
   const ctx = useSelectContext("SelectValue");
   const label = ctx.labelFor(ctx.value);
+  const text = label ?? placeholder ?? "Select";
+  // A pick from the keyboard swaps the label at once; reduced motion keeps a
+  // short crossfade without the travel.
+  const still = ctx.instant || ctx.reduce;
+  let swap: Transition = LABEL_IN;
+  if (ctx.instant) {
+    swap = INSTANT;
+  } else if (ctx.reduce) {
+    swap = { duration: 0.12 };
+  }
   return (
+    // Both labels share one grid cell, so the outgoing one never takes space
+    // or moves the chevron, and both truncate the same way.
     <span
-      className={cn(
-        label ? "text-foreground" : "text-muted-foreground",
-        className
-      )}
+      className={cn("grid min-w-0 flex-1 overflow-hidden text-left", className)}
     >
-      {label ?? placeholder ?? "Select"}
+      <AnimatePresence initial={false}>
+        <motion.span
+          key={text}
+          initial={
+            still
+              ? { opacity: 0 }
+              : { opacity: 0, y: "70%", filter: "blur(2px)" }
+          }
+          animate={{ opacity: 1, y: "0%", filter: "blur(0px)" }}
+          exit={
+            still
+              ? { opacity: 0, transition: swap }
+              : {
+                  opacity: 0,
+                  y: "-70%",
+                  filter: "blur(2px)",
+                  transition: LABEL_OUT,
+                }
+          }
+          transition={swap}
+          className={cn(
+            "col-start-1 row-start-1 block truncate",
+            label ? "text-foreground" : "text-muted-foreground"
+          )}
+        >
+          {text}
+        </motion.span>
+      </AnimatePresence>
     </span>
   );
 }
 
 export interface SelectContentProps {
+  /** Classes merged onto the options panel. */
   className?: string;
   children: ReactNode;
 }
 
-// Specify EVERY corner + both margins each render. The near edge (facing the
-// trigger) animates flat->round and the gap opens on that side; the far edge
-// stays rounded and its margin pinned to 0. Setting all of them avoids a
-// stranded square corner when the placement flips between opens.
-function panelAnimate({
-  open,
-  isTop,
-  height,
-  reduce,
-}: {
-  open: boolean;
-  isTop: boolean;
-  height: number;
-  reduce: boolean;
-}) {
-  const size = { opacity: open ? 1 : 0, height: open ? height : 0 };
-  if (reduce) {
-    return size;
-  }
-  const nearGap = open ? 8 : 0;
-  const nearRadius = open ? 12 : 0;
-  return {
-    ...size,
-    // gap opens on the side facing the trigger
-    marginTop: isTop ? 0 : nearGap,
-    marginBottom: isTop ? nearGap : 0,
-    // near corners go flat->round; far corners stay rounded
-    borderTopLeftRadius: isTop ? 12 : nearRadius,
-    borderTopRightRadius: isTop ? 12 : nearRadius,
-    borderBottomLeftRadius: isTop ? nearRadius : 12,
-    borderBottomRightRadius: isTop ? nearRadius : 12,
-  };
-}
-
-function panelTransition({
-  open,
-  isTop,
-  reduce,
-}: {
-  open: boolean;
-  isTop: boolean;
-  reduce: boolean;
-}): Transition {
-  if (reduce) {
-    return { duration: 0.12 };
-  }
-  const gap: Transition = open
-    ? { type: "spring", duration: 0.6, bounce: 0.5, delay: 0.12 }
-    : { type: "spring", duration: 0.3, bounce: 0.1 };
-  const radius: Transition = open
-    ? { duration: 0.3, ease: EASE_OUT, delay: 0.14 }
-    : { duration: 0.16, ease: EASE_OUT };
-  const topEdge = isTop ? INSTANT_TRANSITION : gap;
-  const bottomEdge = isTop ? gap : INSTANT_TRANSITION;
-  const topCorners = isTop ? INSTANT_TRANSITION : radius;
-  const bottomCorners = isTop ? radius : INSTANT_TRANSITION;
-  return {
-    opacity: open ? { duration: 0.18 } : { duration: 0.16, delay: 0.12 },
-    height: open
-      ? { type: "spring", duration: 0.42, bounce: 0.14 }
-      : { duration: 0.26, ease: EASE_OUT, delay: 0.14 },
-    marginTop: topEdge,
-    marginBottom: bottomEdge,
-    borderTopLeftRadius: topCorners,
-    borderTopRightRadius: topCorners,
-    borderBottomLeftRadius: bottomCorners,
-    borderBottomRightRadius: bottomCorners,
-  };
-}
-
 export function SelectContent({ className, children }: SelectContentProps) {
   const ctx = useSelectContext("SelectContent");
-  const innerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
-  const { open } = ctx;
-  const { setPlacement } = ctx;
+  const { open, progress, reduce, setPlacement } = ctx;
+  const { activeId, onKeyDown, moveTo } = useListbox({
+    open,
+    rows: ctx.rows,
+    selected: ctx.value,
+    list: panelRef,
+  });
+  const [glide, setGlide] = useState(true);
+  const active = useMemo<ActiveOption>(
+    () => ({ activeId, glide, setActive: moveTo }),
+    [activeId, glide, moveTo]
+  );
+
+  // Keep descendants laid out while hidden: display:none resets nested
+  // scrollers in Chromium. Collapse only the hidden outer footprint after
+  // exit so it cannot extend page scrolling. Opening restores the full box
+  // before measurement or focus; neither layout change is animated.
+  const [exiting, setExiting] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) {
+      setExiting(true);
+    }
+  }
+  const present = open || exiting;
+  useMotionValueEvent(progress, "animationComplete", () => {
+    if (progress.get() === 0) {
+      setExiting(false);
+    }
+  });
 
   useLayoutEffect(() => {
-    const node = innerRef.current;
-    if (!node) {
+    const node = panelRef.current;
+    if (!node || !present) {
       return;
     }
     const measure = () => setHeight(node.offsetHeight);
@@ -378,7 +523,7 @@ export function SelectContent({ className, children }: SelectContentProps) {
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  });
+  }, [present]);
 
   // On open, flip upward when there isn't room below and there's more above.
   useLayoutEffect(() => {
@@ -388,7 +533,7 @@ export function SelectContent({ className, children }: SelectContentProps) {
     const trigger = document.querySelector<HTMLElement>(
       `#${CSS.escape(ctx.triggerId)}`
     );
-    const node = innerRef.current;
+    const node = panelRef.current;
     if (!trigger || !node) {
       return;
     }
@@ -401,46 +546,111 @@ export function SelectContent({ className, children }: SelectContentProps) {
 
   const isTop = ctx.placement === "top";
 
-  // Items stay mounted (open just animates the panel) so each item's label
-  // registration persists — otherwise the trigger would fall back to the
-  // placeholder the moment the panel closes.
+  // Reveal a full-size panel from its near edge. No ancestor scales the list,
+  // so rows, borders and shadow keep their natural thickness. The clip and
+  // corner writes can paint; only the gap uses a transform. All read one
+  // progress value, with no animated layout properties.
+  const ready = height > 0 && !reduce;
+  const fromY = ready ? GAP * (isTop ? 1 : -1) : 0;
+  const detach = useTransform(progress, [0.4, 1], [0, 1]);
+  const y = useTransform(detach, (d) => lerp(fromY, 0, d));
+  const nearRadius = useTransform(detach, (d) =>
+    ready ? PANEL_RADIUS * d : PANEL_RADIUS
+  );
+  const borderRadius = useTransform(nearRadius, (near) =>
+    isTop
+      ? `${PANEL_RADIUS}px ${PANEL_RADIUS}px ${near}px ${near}px`
+      : `${near}px ${near}px ${PANEL_RADIUS}px ${PANEL_RADIUS}px`
+  );
+  const clipPath = useTransform(
+    [progress, nearRadius],
+    ([p, near]: number[]) => {
+      if (!ready) {
+        return "none";
+      }
+      // Clamp overshoot so the clip never extends into the trigger or exposes
+      // overflowing children. At rest remove it so the native shadow is whole.
+      const reveal = Math.min(1, Math.max(0, p));
+      if (reveal === 1) {
+        return "none";
+      }
+      const hidden = Math.max(0, (height - LIP) * (1 - reveal));
+      const inset = isTop ? `${hidden}px 0 0 0` : `0 0 ${hidden}px 0`;
+      const corners = isTop
+        ? `${PANEL_RADIUS}px ${PANEL_RADIUS}px ${near}px ${near}px`
+        : `${near}px ${near}px ${PANEL_RADIUS}px ${PANEL_RADIUS}px`;
+      return `inset(${inset} round ${corners})`;
+    }
+  );
+  // The surface materialises over its first frames rather than popping in as
+  // a lip; with reduced motion the fade is the whole entrance.
+  const opacity = useTransform(progress, reduce ? [0, 1] : [0, 0.12], [0, 1]);
+
   return (
     <motion.div
+      ref={panelRef}
       id={ctx.listId}
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- A custom listbox; a native <select> cannot render these options.
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The unfolding panel's custom listbox; a native <select> can't unfold.
       role="listbox"
       aria-labelledby={ctx.triggerId}
       aria-hidden={!open}
       inert={!open}
-      initial={false}
-      animate={panelAnimate({ open, isTop, height, reduce: ctx.reduce })}
-      transition={panelTransition({ open, isTop, reduce: ctx.reduce })}
+      onKeyDown={(event) => {
+        // Set before the key moves the active option, so its highlight jumps.
+        setGlide(false);
+        // Tab leaves the list from the trigger, so focus moves on to the
+        // control after the select rather than into the closing panel.
+        if (event.key === "Tab") {
+          ctx.close(false, true);
+        } else {
+          onKeyDown(event);
+        }
+      }}
+      onPointerMove={(event) => {
+        if (event.pointerType !== "touch") {
+          setGlide(true);
+        }
+      }}
+      style={{
+        visibility: present ? undefined : "hidden",
+        maxHeight: present ? undefined : 0,
+        borderWidth: present ? undefined : 0,
+        y,
+        clipPath,
+        borderRadius,
+        opacity,
+        pointerEvents: open ? "auto" : "none",
+        marginTop: isTop ? 0 : GAP,
+        marginBottom: isTop ? GAP : 0,
+      }}
       // flush against the trigger, then separates into its own rounded pill;
       // sits above or below depending on available space
       className={cn(
-        "border-border bg-background absolute right-0 left-0 z-20 overflow-hidden rounded-xl border shadow-lg",
-        isTop ? "origin-bottom" : "origin-top",
-        !open && "pointer-events-none",
+        // The same soft shadow as the menus, so floating lists read as one family.
+        "border-border bg-background absolute right-0 left-0 z-20 overflow-hidden border shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)]",
         isTop ? "bottom-full" : "top-full",
         className
       )}
     >
-      <motion.div
-        ref={innerRef}
-        variants={ctx.reduce ? undefined : LIST_VARIANTS}
-        initial={false}
-        animate={open ? "show" : "hidden"}
-        className="p-1"
-      >
-        {children}
-      </motion.div>
+      <ActiveOptionContext.Provider value={active}>
+        <motion.div
+          initial={false}
+          animate={open ? "show" : "hidden"}
+          className="p-2"
+        >
+          {children}
+        </motion.div>
+      </ActiveOptionContext.Provider>
     </motion.div>
   );
 }
 
 export interface SelectItemProps {
+  /** Value reported when this option is picked. */
   value: string;
+  /** Prevents picking this option. Default: false */
   disabled?: boolean;
+  /** Classes merged onto the option button. */
   className?: string;
   children: ReactNode;
 }
@@ -452,36 +662,81 @@ export function SelectItem({
   children,
 }: SelectItemProps) {
   const ctx = useSelectContext("SelectItem");
+  const { activeId, glide, setActive } = useContext(ActiveOptionContext);
   const selected = ctx.value === value;
+  const active = activeId === value;
   const label = typeof children === "string" ? children : value;
 
   const { register, unregister } = ctx;
   useLayoutEffect(() => {
-    register(value, label);
-    return () => unregister(value);
-  }, [register, unregister, value, label]);
+    register(value, label, disabled);
+  }, [register, value, label, disabled]);
+  useLayoutEffect(() => () => unregister(value), [unregister, value]);
 
   return (
-    <motion.li variants={ctx.reduce ? undefined : ITEM_VARIANTS}>
+    <motion.div
+      custom={ctx.instant}
+      variants={ctx.reduce ? undefined : ITEM_VARIANTS}
+    >
       <button
         type="button"
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Options of the custom listbox above.
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Options of the custom listbox.
         role="option"
         aria-selected={selected}
         disabled={disabled}
-        onClick={() => ctx.select(value)}
+        // One tab stop: the active option, which focus follows while open.
+        tabIndex={active ? 0 : -1}
+        data-listbox-id={value}
+        // A resting pointer makes this the active option, so the highlight
+        // follows the mouse the same way it follows the arrow keys.
+        onPointerMove={(event) => {
+          if (event.pointerType !== "touch" && !disabled && !active) {
+            setActive(value);
+          }
+        }}
+        // Enter or Space on the option (`detail` 0) closes without folding.
+        onClick={(event) => ctx.select(value, event.detail === 0)}
         className={cn(
-          "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors outline-none",
-          selected
-            ? "bg-muted text-foreground"
-            : "text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:bg-muted",
+          MENU_ITEM_CLASS,
+          "text-foreground justify-between gap-2",
           "disabled:pointer-events-none disabled:opacity-50",
           className
         )}
       >
-        {children}
-        {selected ? <Check className="h-3.5 w-3.5 shrink-0" /> : null}
+        {/* One highlight for the whole list: it glides after the pointer and
+            jumps after a key. The selected option is marked by its check. */}
+        {active && !disabled ? (
+          <MenuItemHighlight
+            layoutId={`${ctx.listId}-highlight`}
+            reduce={ctx.reduce}
+            instant={!glide}
+          />
+        ) : null}
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          {children}
+        </span>
+        {selected ? (
+          <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+        ) : null}
       </button>
-    </motion.li>
+    </motion.div>
   );
+}
+
+function unfoldTransition({
+  instant,
+  reduce,
+  open,
+}: {
+  instant: boolean;
+  reduce: boolean;
+  open: boolean;
+}): Transition {
+  if (instant) {
+    return INSTANT;
+  }
+  if (reduce) {
+    return { duration: 0.12 };
+  }
+  return open ? UNFOLD_SPRING : UNFOLD_EXIT;
 }

@@ -16,7 +16,7 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 
-// Lenis' own expo-out curve — the canonical smooth-scroll easing. Kept as a
+// Lenis' own expo-out curve - the canonical smooth-scroll easing. Kept as a
 // named local fn (not a lib/ease token) because tokens are bezier control
 // points for the motion lib, while Lenis needs a (t) => number easing fn.
 const EASE_SCROLL = (t: number) => Math.min(1, 1.001 - 2 ** (-10 * t));
@@ -52,11 +52,13 @@ export interface SmoothScrollProps {
   lerp?: number;
   /** Wheel / programmatic ease duration in seconds. */
   duration?: number;
+  /** Scroll axis that gets smoothed. Default: "vertical" */
   orientation?: "vertical" | "horizontal";
   /** Wheel scroll speed multiplier. */
   wheelMultiplier?: number;
-  /** Smooth touch scrolling. Off by default — native momentum is good on mobile. */
+  /** Smooth touch scrolling. Off by default - native momentum is good on mobile. */
   touch?: boolean;
+  /** Classes merged onto the wrapper element. */
   className?: string;
 }
 
@@ -256,6 +258,7 @@ export function SmoothScroll({
  */
 export function useSmoothScroll(): SmoothScrollApi {
   const ctx = useContext(SmoothScrollContext);
+  const reduce = useReducedMotion();
   const scrollY = useMotionValue(0);
   const progress = useMotionValue(0);
   const velocity = useMotionValue(0);
@@ -267,10 +270,10 @@ export function useSmoothScroll(): SmoothScrollApi {
     (target: ScrollTarget, options?: ScrollToOptions) => {
       window.scrollTo({
         top: resolveTop(target, window, options?.offset),
-        behavior: options?.immediate ? "auto" : "smooth",
+        behavior: reduce || options?.immediate ? "auto" : "smooth",
       });
     },
-    []
+    [reduce]
   );
 
   const fallback = useMemo<SmoothScrollApi>(

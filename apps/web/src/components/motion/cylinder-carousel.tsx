@@ -28,12 +28,20 @@ import type {
   WheelEvent as ReactWheelEvent,
 } from "react";
 
+import { useMessages } from "#/lib/i18n.tsx";
 import {
   capturePointer,
   releasePointer,
   TOUCH_GESTURE_CLASS,
 } from "#/lib/touch.ts";
 import { cn } from "#/lib/utils.ts";
+
+/** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
+export const cylinderCarouselMessages = {
+  roleDescription: "carousel",
+};
+
+export type CylinderCarouselMessages = typeof cylinderCarouselMessages;
 
 // Carousel-specific: a soft spring that receives the release velocity, so a
 // flick keeps rolling freely, drifts past the snap point and eases back.
@@ -51,14 +59,14 @@ export interface CylinderCarouselProps {
   itemSize?: number;
   /** How many item slots span the container width. */
   visibleItems?: number;
-  /** "concave" (default): inside of the cylinder — center ball smallest and
-   * dipped, growing toward the edges. "convex": outside of the cylinder —
+  /** "concave" (default): inside of the cylinder - center ball smallest and
+   * dipped, growing toward the edges. "convex": outside of the cylinder -
    * center ball biggest and raised, shrinking toward the edges. */
   variant?: "concave" | "convex";
   /** Scale of the smallest ball (center for concave, edges for convex);
    * the biggest reaches 1. */
   minScale?: number;
-  /** Items rolled per item-width dragged — above 1 the wall outruns the
+  /** Items rolled per item-width dragged - above 1 the wall outruns the
    * pointer, which reads as a lighter, freer roll. */
   dragSpeed?: number;
   /** Curve depth in px: for concave, how far the edge balls ride above the
@@ -71,11 +79,16 @@ export interface CylinderCarouselProps {
   autoRotate?: boolean;
   /** Auto-roll speed in items per second. */
   autoRotateSpeed?: number;
+  /** Zero-based index of the item centered at first. Default: 0 */
   defaultIndex?: number;
+  /** Called with the zero-based index when a new item reaches the center. */
   onIndexChange?: (index: number) => void;
   /** Stage height in px. Defaults to `itemSize`. */
   height?: number;
   ariaLabel?: string;
+  /** Override any built-in string. */
+  labels?: Partial<CylinderCarouselMessages>;
+  /** Classes merged onto the root element. */
   className?: string;
   ref?: Ref<CylinderCarouselHandle>;
 }
@@ -95,7 +108,7 @@ const THETA_CLAMP = (95 * Math.PI) / 180;
  * above the ball line, so horizontal position, size and height all share one
  * 1/(cosθ + k) depth term. Center = far wall: smallest, highest, moving
  * slowest; edges = nearest: full size, level, moving fastest, sliding off to
- * be clipped. Nothing overlaps, fades or reorders — the edge is the exit.
+ * be clipped. Nothing overlaps, fades or reorders - the edge is the exit.
  */
 function CarouselBall({
   scroll,
@@ -120,7 +133,7 @@ function CarouselBall({
   k: number;
   /** Projection strength: maps sinθ/(cosθ+k) to px so θE lands on the edge. */
   projection: number;
-  /** Uniform slot width in px — convex spacing. */
+  /** Uniform slot width in px - convex spacing. */
   gap: number;
   /** Offset at which a ball's center sits on the container edge. */
   edgeOffset: number;
@@ -136,7 +149,7 @@ function CarouselBall({
   // the stage when another item is centered.
   const offset = useTransform(scroll, (s) => index - s);
   // Concave spacing follows the interior perspective (slow, tight center);
-  // convex pairs its big center balls with uniform spacing — the interior
+  // convex pairs its big center balls with uniform spacing - the interior
   // projection would collapse them into each other.
   const x = useTransform(offset, (o) => {
     if (convex) {
@@ -147,14 +160,14 @@ function CarouselBall({
   });
   // Linear in wall angle, not in depth (the depth curve is near-flat around
   // the center, which made the middle three read as equal): every step is
-  // visibly bigger than the last — growing outward (concave) or inward
+  // visibly bigger than the last - growing outward (concave) or inward
   // (convex).
   const scale = useTransform(offset, (o) => {
     const t = Math.min(Math.abs(o) / edgeOffset, THETA_CLAMP / THETA_EDGE);
     return convex ? 1 - (1 - minScale) * t : minScale + (1 - minScale) * t;
   });
-  // Parabola centered on the stage — valley for concave (center ball dips
-  // arc/2 below the midline, edges rise arc/2 above), arch for convex — and
+  // Parabola centered on the stage - valley for concave (center ball dips
+  // arc/2 below the midline, edges rise arc/2 above), arch for convex - and
   // deliberately unclamped: a ball keeps following the same curve as it
   // crosses the edge, so entries never pop.
   const y = useTransform(x, (px) => {
@@ -202,14 +215,19 @@ export function CylinderCarousel({
   onIndexChange,
   height,
   ariaLabel = "Nearby devices",
+  labels,
   className,
   ref,
 }: CylinderCarouselProps) {
   const reduce = useReducedMotion() ?? false;
+  const t = useMessages("cylinderCarousel", cylinderCarouselMessages, labels);
   // Preserve the registry's children API and React's generated slide keys.
   // oxlint-disable-next-line react/no-react-children
   const items = Children.toArray(children);
-  const count = items.length;
+  // Counted from its own array: `items` is handed to render below, so the
+  // compiler can't treat a length read off it as stable.
+  // oxlint-disable-next-line react/no-react-children
+  const count = Children.toArray(children).length;
 
   const stageRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -230,14 +248,16 @@ export function CylinderCarousel({
   const halfWidth = stageWidth / 2;
   const edgeOffset = (visibleItems + 1) / 2;
 
-  // Fit: the resting row's diameters may take at most ~66% of the stage — the
+  // Fit: the resting row's diameters may take at most ~66% of the stage - the
   // rest is air between balls plus the half-visible ball on each edge.
   // `itemSize` only caps the result.
   const convex = variant === "convex";
   let scaleSum = 0;
   for (let i = 0; i < visibleItems; i += 1) {
-    const t = Math.abs(i - (visibleItems - 1) / 2) / edgeOffset;
-    scaleSum += convex ? 1 - (1 - minScale) * t : minScale + (1 - minScale) * t;
+    const reach = Math.abs(i - (visibleItems - 1) / 2) / edgeOffset;
+    scaleSum += convex
+      ? 1 - (1 - minScale) * reach
+      : minScale + (1 - minScale) * reach;
   }
   const size = Math.min(itemSize, (stageWidth * 0.65) / scaleSum);
 
@@ -245,7 +265,7 @@ export function CylinderCarousel({
   const arc = arcProp ?? size * 0.35;
 
   // Perspective constants. The ball one slot past the frame edge sits at wall
-  // angle THETA_EDGE with its center right on the container edge — scale 1,
+  // angle THETA_EDGE with its center right on the container edge - scale 1,
   // half of it in view; k falls out of the requested minScale (clamped so the
   // projection stays monotonic up to THETA_CLAMP).
   const alpha = THETA_EDGE / edgeOffset;
@@ -258,7 +278,6 @@ export function CylinderCarousel({
   // pointer velocity to a soft spring so the roll glides on and settles free.
   const scroll = useMotionValue(defaultIndex);
   const indexRef = useRef(defaultIndex);
-  const [, setActiveIndex] = useState(defaultIndex);
   const glideRef = useRef<AnimationPlaybackControls | null>(null);
   const draggingRef = useRef(false);
   const hoverRef = useRef(false);
@@ -271,7 +290,6 @@ export function CylinderCarousel({
       const idx = Math.min(count - 1, Math.max(0, Math.round(v)));
       if (idx !== indexRef.current) {
         indexRef.current = idx;
-        setActiveIndex(idx);
         onIndexChange?.(idx);
       }
     });
@@ -292,7 +310,7 @@ export function CylinderCarousel({
   }, [count, scroll, stopGlide]);
 
   // Spring toward `to`, carrying `velocity` (items/s) through so motion never
-  // steps — the roll leaves the finger at finger speed.
+  // steps - the roll leaves the finger at finger speed.
   const glideTo = useCallback(
     (to: number, velocity: number) => {
       stopGlide();
@@ -428,6 +446,14 @@ export function CylinderCarousel({
     [scroll, gap, settle, stopGlide]
   );
 
+  useEffect(
+    () => () => {
+      window.clearTimeout(wheelSettleRef.current ?? undefined);
+      stopGlide();
+    },
+    [stopGlide]
+  );
+
   useEffect(() => {
     if (!autoRotate || reduce || count === 0) {
       return;
@@ -454,7 +480,7 @@ export function CylinderCarousel({
     <div
       ref={stageRef}
       role="application"
-      aria-roledescription="carousel"
+      aria-roledescription={t("roleDescription")}
       aria-label={ariaLabel}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard entry point for the carousel.
       tabIndex={0}
