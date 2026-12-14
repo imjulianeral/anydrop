@@ -16,7 +16,8 @@
     "shadscan": "npx -y @shadscan/cli@0.17.0 apps/web",
     "start": "nub index.ts",
     "test": "vitest run",
-    "verify": "nub run check && nub run test && nub run --filter web --filter backoffice test && nub run --filter phemera-e2e typecheck && nub run verify:backend && nub run --filter phemera-e2e test:changed",
+    "typecheck": "tsc -p tsconfig.json",
+    "verify": "nub run check && nub run typecheck && nub run --filter web --filter backoffice typecheck && nub run test && nub run --filter web --filter backoffice test && nub run --filter phemera-e2e typecheck && nub run verify:backend && nub run --filter phemera-e2e test:changed",
     "verify:backend": "cd apps/backend && mix compile --warnings-as-errors && mix test"
   },
   "dependencies": {

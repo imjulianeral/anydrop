@@ -4,7 +4,7 @@ Prefer `nub` over `node`, `bun`, `npm`, `npx`, `pnpm`, and `yarn`. Run files wit
 
 ## Verification
 
-Run `nub run verify` from the root before calling a change done. It stops at the first failure: lint, unit tests, the e2e typecheck, backend tests, then the e2e tests your uncommitted changes touch (`apps/e2e`, `nub run test:changed`). End-to-end tests use e2e; read .agents/skills/e2e/SKILL.md before writing or running one, and use the `e2e` MCP server to check UI changes in the running app. See apps/e2e/README.md.
+Run `nub run verify` from the root before calling a change done. It stops at the first failure: lint, typechecks (infra, web, service worker, backoffice), unit tests, the e2e typecheck, backend tests, then the e2e tests your uncommitted changes touch (`apps/e2e`, `nub run test:changed`). End-to-end tests use e2e; read .agents/skills/e2e/SKILL.md before writing or running one, and use the `e2e` MCP server to check UI changes in the running app. See apps/e2e/README.md.
 
 ## Vendored Repositories
 

@@ -10,7 +10,8 @@
     "generate-routes": "tsr generate",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json && tsc -p sw/tsconfig.json"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
