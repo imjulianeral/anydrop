@@ -1,13 +1,13 @@
 # Billing
 
-Paid plans run on [Creem](https://www.creem.io), our merchant of record: Creem sells the subscription, adds and remits sales tax and VAT, and hosts checkout and the customer portal. Prices and limits follow the Phemera Competitor Tiers doc.
+Paid plans run on [Creem](https://www.creem.io), our merchant of record: Creem sells the subscription, adds and remits sales tax and VAT, and hosts checkout and the customer portal. Limits follow the Phemera Competitor Tiers doc. Prices started there too, and rose on 2026-12-22 to cover Cloudflare’s new R2 storage rate (see [What storage costs](#what-storage-costs)).
 
 | Plan | Monthly | Yearly | Storage | Max file | Kept up to | Seats | Custom domains |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Free | $0 | — | — | 2 GB | 24 hours | 1 | — |
-| Pro | $4 | $40 | 100 GB | 10 GB | 7 days | 1 | — |
-| Team | $25 | $250 | 1 TB | 100 GB | 7 days | 10 | 1 |
-| Multi Team | $50 | $500 | 2.5 TB | 500 GB | 7 days | 25 | 10, then $1 each |
+| Pro | $5 | $50 | 100 GB | 10 GB | 7 days | 1 | — |
+| Team | $30 | $300 | 1 TB | 100 GB | 7 days | 10 | 1 |
+| Multi Team | $65 | $650 | 2.5 TB | 500 GB | 7 days | 25 | 10, then $1 each |
 
 Features by plan, decided on 2026-10-10. Sharing with devices on the same network needs no plan and no account.
 
@@ -30,6 +30,18 @@ Features by plan, decided on 2026-10-10. Sharing with devices on the same networ
 - **Tests:** the rules are open in tests by default (`config :phemera, plan_features: :open`) so they can use a bare device. `Phemera.PlanFixture.enforce/0` switches them on for one test; `test/phemera_web/plan_features_test.exs` covers each feature.
 
 Free uploads have no storage quota. Instead, each network can upload 10 GB a day; only a hash of its address is stored. `enterprise` is set by hand for custom contracts (`Phemera.Release.set_plan/2`). It has no storage quota and no file cap below R2's.
+
+## What storage costs
+
+Each paid plan has to stay positive with its quota full all month, on yearly billing too. Cloudflare is [raising R2 Standard storage](https://developers.cloudflare.com/changelog/post/2026-12-08-r2-pricing-update/) from $0.015 to $0.0185 per GB-month: on 2027-01-01 for new subscriptions, and on 2027-03-15 for ones that started before then. Its operation rates don't change.
+
+| Plan | R2 when full, before | R2 when full, after | Left over, monthly billing | Left over, yearly billing |
+| --- | --- | --- | --- | --- |
+| Pro | $1.50 | $1.85 | $2.56 | $2.12 |
+| Team | $15.00 | $18.50 | $9.83 | $5.39 |
+| Multi Team | $37.50 | $46.25 | $14.81 | $4.77 |
+
+"Left over" is per month, after R2 at the new rate, $0.10 for each included custom domain and Creem's 3.9% + $0.40 per payment. At the old $50, a full Multi Team plan billed yearly would have lost $7.24 a month. Extra domains use no storage, so they stay at $1.
 
 ## Where things live
 

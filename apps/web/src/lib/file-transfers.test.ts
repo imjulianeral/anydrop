@@ -23,6 +23,7 @@ describe("file transfer progress", () => {
     });
 
     transfer.update("Uploading", 0.35);
+
     expect(getFileTransfers().at(-1)).toMatchObject({
       name: "photo.png",
       phase: "Uploading",
@@ -31,27 +32,37 @@ describe("file transfer progress", () => {
     });
 
     transfer.done();
+
     expect(getFileTransfers().at(-1)).toMatchObject({
       progress: 1,
       status: "done",
     });
+
     vi.advanceTimersByTime(2000);
+
     expect(getFileTransfers()).toHaveLength(1);
+
     vi.advanceTimersByTime(500);
+
     expect(getFileTransfers()).toHaveLength(0);
   });
 
   it("shows a browser download handoff without inventing completion", () => {
     noteBrowserDownload("report.pdf");
+
     expect(getFileTransfers().at(-1)).toMatchObject({
       direction: "download",
       name: "report.pdf",
       progress: null,
       status: "handoff",
     });
+
     vi.advanceTimersByTime(1500);
+
     expect(getFileTransfers()).toHaveLength(1);
+
     vi.advanceTimersByTime(300);
+
     expect(getFileTransfers()).toHaveLength(0);
   });
 });

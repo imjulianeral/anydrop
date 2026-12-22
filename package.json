@@ -31,18 +31,18 @@
     "effect": "4.2.1"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261210.1",
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@effect/vitest": "4.2.1",
-    "@interfere/landmines": "0.1.1",
-    "@nubjs/types": "0.11.4",
+    "@interfere/landmines": "0.5.0",
+    "@nubjs/types": "0.11.5",
     "@shadcn/lint": "^0.2.5",
     "@types/node": "^26.6.12",
-    "msw": "3.0.10",
+    "msw": "3.0.13",
     "oxfmt": "latest",
     "oxlint": "latest",
-    "oxlint-tsgolint": "^7.0.2009",
-    "typescript": "^7.0.2",
-    "ultracite": "8.3.2",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2",
+    "ultracite": "8.4.0",
     "vitest": "^5.1.2"
   },
   "overrides": {

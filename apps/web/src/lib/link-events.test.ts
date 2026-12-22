@@ -52,6 +52,7 @@ describe(applyShortLinkEventToLink, () => {
       ...event,
       kind: "download",
     });
+
     expect(updated.code).toBe(link.code);
     expect(
       limitReached(updated.max_downloads, updated.download_count)
@@ -71,6 +72,7 @@ describe(applyShortLinkEventToLink, () => {
       expires_at: "2026-09-12T00:00:00Z",
       created_at: "2026-09-05T00:00:00Z",
     };
+
     expect(applyShortLinkEventToLink(link, event).view_count).toBe(4);
   });
 });
@@ -108,6 +110,7 @@ describe(applyShortLinkEventToStats, () => {
       { date: "2026-09-06", views: 1, downloads: 0 },
       { date: "2026-09-07", views: 3, downloads: 1 },
     ];
+
     expect(
       applyShortLinkEventToStats(stats, event, "America/Sao_Paulo")
     ).toStrictEqual([
@@ -120,6 +123,7 @@ describe(applyShortLinkEventToStats, () => {
 describe(dateKeyInTimeZone, () => {
   it("uses the civil date in the given zone", () => {
     const instant = new Date("2026-09-07T01:00:00.000Z");
+
     expect(dateKeyInTimeZone(instant, "America/Sao_Paulo")).toBe("2026-09-06");
     expect(dateKeyInTimeZone(instant, "UTC")).toBe("2026-09-07");
   });

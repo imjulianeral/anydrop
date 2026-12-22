@@ -30,6 +30,7 @@ describe("live transfer expiration", () => {
       status: "uploaded",
       download: { url: "/files/completed" },
     };
+
     expect(mergeTransfers([pending], [uploaded])).toStrictEqual([uploaded]);
     expect(mergeTransfers([uploaded], [pending])).toStrictEqual([uploaded]);
   });
@@ -62,6 +63,7 @@ describe("live transfer expiration", () => {
       group_id: "group-1",
       kind: "text",
     });
+
     expect(incoming?.group_id).toBe("group-1");
   });
 
@@ -93,6 +95,7 @@ describe("live transfer expiration", () => {
       id: transfer.id,
       download_count: 1,
     });
+
     expect(items).toHaveLength(1);
     expect(items[0].expires_at).toBe(transfer.expires_at);
     expect(
@@ -105,6 +108,7 @@ describe("live transfer expiration", () => {
       throw new Error("Invalid fixture");
     }
     const exhausted = { ...transfer, download_count: 1 };
+
     expect(
       applyTransferUsage([exhausted], {
         type: "transfer_usage",
@@ -143,6 +147,7 @@ describe("live transfer expiration", () => {
     if (!offered || !transfer) {
       throw new Error("Invalid fixture");
     }
+
     expect(offered.expires_at).toBe("");
     expect(itemExpired(offered)).toBeFalsy();
     expect(mergeTransfers([transfer], [offered])[0]?.expires_at).toBe(

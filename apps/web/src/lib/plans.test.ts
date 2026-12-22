@@ -40,7 +40,7 @@ describe("the pricing ledger", () => {
       "multi_team",
     ]);
     expect(LEDGER_PLANS.map((plan) => plan.prices?.month ?? 0)).toStrictEqual([
-      0, 400, 2500, 5000,
+      0, 500, 3000, 6500,
     ]);
   });
 
@@ -92,6 +92,7 @@ describe("the pricing ledger", () => {
     visit(
       `${planChoiceHref({ interval: "year", plan: "team" })}&billing=success`
     );
+
     expect(takePlanChoiceFromUrl()).toStrictEqual({
       interval: "year",
       plan: "team",
@@ -103,6 +104,7 @@ describe("the pricing ledger", () => {
 
   it("ignores plans that aren't for sale", () => {
     visit("/?plan=enterprise&cadence=year");
+
     expect(takePlanChoiceFromUrl()).toBeNull();
     expect(takePlanChoice()).toBeNull();
   });

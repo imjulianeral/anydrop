@@ -25,7 +25,7 @@ defmodule Phemera.MixProject do
 
   defp deps do
     [
-      {:argon2_elixir, "~> 4.1"},
+      {:argon2_elixir, "~> 5.0"},
       {:assent, "~> 0.4.0"},
       {:bandit, "~> 1.14"},
       {:certifi, "~> 2.18"},

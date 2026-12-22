@@ -202,6 +202,7 @@ describe("file uploads", () => {
       signals
     );
     await vi.runAllTimersAsync();
+
     await expect(promise).resolves.toStrictEqual(completed);
     expect([...r2.receivedBytes.values()]).toStrictEqual([
       partSize,
@@ -211,7 +212,9 @@ describe("file uploads", () => {
       1,
     ]);
     expect(progress.at(-1)).toBe(1);
+
     const [completion] = backend.completions;
+
     expect({
       peakActive: r2.peakActive,
       receivedParts: r2.received,
@@ -235,9 +238,12 @@ describe("file uploads", () => {
 
   it("plans a maximum-size R2 file within R2's part limits", () => {
     const size = 5 * 1024 ** 4 - 5 * 1024 ** 3;
+
     expect(maxFileBytes).toBe(size);
+
     const largePartSize = 524 * 1024 ** 2;
     const ranges = multipartRanges(size, largePartSize, 9996);
+
     expect(ranges).toHaveLength(9996);
     expect(ranges.at(-1)).toStrictEqual([9995 * largePartSize, size]);
     expect(() => multipartRanges(size, partSize, 10_001)).toThrow(
@@ -266,6 +272,7 @@ describe("file uploads", () => {
     );
     await vi.runAllTimersAsync();
     await promise;
+
     expect(backend.signed.filter((number) => number === 2)).toHaveLength(2);
     expect(r2.received.filter((number) => number !== 2)).toStrictEqual([
       1, 3, 4, 5,
@@ -284,6 +291,7 @@ describe("file uploads", () => {
     );
     void promise.catch(() => null);
     await vi.runAllTimersAsync();
+
     await expect(promise).rejects.toThrow("Upload failed (400)");
     expect(r2.received).toHaveLength(3);
     expect({
@@ -312,6 +320,7 @@ describe("file uploads", () => {
     );
     void promise.catch(() => null);
     await vi.runAllTimersAsync();
+
     await expect(promise).rejects.toThrow(TypeError);
     expect(backend.signed.filter((number) => number === 1)).toHaveLength(3);
     expect(backend.cleanups).toBe(1);
@@ -328,6 +337,7 @@ describe("file uploads", () => {
     );
     void promise.catch(() => null);
     await vi.runAllTimersAsync();
+
     await expect(promise).rejects.toThrow("ETag");
     expect(backend.completions).toHaveLength(0);
   });
@@ -350,6 +360,7 @@ describe("file uploads", () => {
     await partsInFlight;
     controller.abort(new Error("cancelled"));
     await vi.runAllTimersAsync();
+
     await expect(promise).rejects.toThrow("cancelled");
     expect(r2.active).toBe(0);
     expect(r2.aborted).toHaveLength(3);
@@ -369,6 +380,7 @@ describe("file uploads", () => {
       () => null
     );
     await vi.runAllTimersAsync();
+
     await expect(promise).resolves.toStrictEqual(completed);
     expect(r2.received).toHaveLength(1);
     expect(backend.completions).toHaveLength(1);
@@ -395,6 +407,7 @@ describe("file uploads", () => {
     );
     void promise.catch(() => null);
     await vi.runAllTimersAsync();
+
     await expect(promise).rejects.toThrow("storage unavailable");
     expect(completionAttempts).toBe(3);
     expect(backend.cleanups).toBe(0);

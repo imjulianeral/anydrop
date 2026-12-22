@@ -32,12 +32,15 @@ const expectApart = (slots: { x: number; y: number }[]) => {
 describe("radial action slots", () => {
   it("fans actions below the device without overlapping it or one another", () => {
     const slots = actionSlots(desktop, ["below", "below", "below"], ITEM);
+
     expect(slots).toHaveLength(3);
+
     for (const slot of slots) {
       expect(slot.y).toBeGreaterThan(50);
       expect(Math.hypot(slot.x, slot.y)).toBeGreaterThan(88 + 32);
     }
     expectApart(slots);
+
     expect(slots.some(({ x }) => x < -50)).toBeTruthy();
     expect(slots.some(({ x }) => x > 50)).toBeTruthy();
   });
@@ -48,11 +51,14 @@ describe("radial action slots", () => {
       ["top", "below", "below"],
       ITEM
     );
+
     expect(top.x).toBeCloseTo(0);
     expect(top.y).toBeLessThan(-(88 + 32));
+
     for (const slot of below) {
       expect(slot.y - ITEM / 2).toBeGreaterThan(88 + 36);
     }
+
     expect(below.some(({ x }) => x < 0)).toBeTruthy();
     expect(below.some(({ x }) => x > 0)).toBeTruthy();
   });

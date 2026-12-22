@@ -35,6 +35,7 @@ describe(summarizeFileProgress, () => {
       { file: only, status: "sent", ratio: 1 },
       { file: only, status: "sent", ratio: 1 },
     ]);
+
     expect(files.get(only)?.status).toBe("sent");
     expect(summarizeFileProgress([]).overall).toBe(0);
   });

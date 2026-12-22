@@ -18,7 +18,7 @@ const ELIXIR_COUNTER = fileURLToPath(
   new URL("elixir-comments.exs", import.meta.url)
 );
 const ELIXIR_ROOT = "apps/backend";
-const NO_COMMENTS_RULE = "landmines-style(no-comments)";
+const NO_COMMENTS_RULE = "landmines(no-comments)";
 const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
 
 const run = (command: string, args: string[], env: NodeJS.ProcessEnv = {}) => {

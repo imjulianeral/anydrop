@@ -1,4 +1,4 @@
-/* oxlint-disable landmines-testing/no-test-doubles -- Node has no Worker, origin private file system or FileSystemFileHandle; these tests drive that boundary to check the lifecycle around it. */
+/* oxlint-disable landmines/no-test-doubles -- Node has no Worker, origin private file system or FileSystemFileHandle; these tests drive that boundary to check the lifecycle around it. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runStreamTask, withPreparedFile } from "./large-secrets.ts";
@@ -57,6 +57,7 @@ describe("large Secret operation lifecycle", () => {
     vi.useFakeTimers();
     vi.stubGlobal("Worker", TestWorker);
   });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -68,8 +69,11 @@ describe("large Secret operation lifecycle", () => {
     await vi.advanceTimersByTimeAsync(119_000);
     worker.reply({ action: "progress", ratio: 0.1 });
     await vi.advanceTimersByTimeAsync(119_000);
+
     expect(worker.postMessage).toHaveBeenCalledOnce();
+
     worker.reply(opened);
+
     await expect(result).resolves.toStrictEqual(opened);
     expect(worker.terminate).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
@@ -81,12 +85,15 @@ describe("large Secret operation lifecycle", () => {
     const rejected = Promise.allSettled([result]);
     const worker = TestWorker.latest;
     controller.abort();
+
     expect(worker.postMessage).toHaveBeenLastCalledWith(
       { action: "abort" },
       []
     );
     expect(worker.terminate).not.toHaveBeenCalled();
+
     worker.reply({ action: "error", name: "AbortError", message: "Aborted" });
+
     await expect(rejected).resolves.toMatchObject([
       { status: "rejected", reason: { name: "AbortError" } },
     ]);
@@ -99,6 +106,7 @@ describe("large Secret operation lifecycle", () => {
     const result = runStreamTask(task, controller.signal);
     controller.abort();
     TestWorker.latest.reply(opened);
+
     await expect(result).resolves.toStrictEqual(opened);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -108,12 +116,15 @@ describe("large Secret operation lifecycle", () => {
     const rejected = Promise.allSettled([result]);
     const worker = TestWorker.latest;
     await vi.advanceTimersByTimeAsync(120_000);
+
     expect(worker.postMessage).toHaveBeenLastCalledWith(
       { action: "abort" },
       []
     );
     expect(worker.terminate).not.toHaveBeenCalled();
+
     await vi.advanceTimersByTimeAsync(5000);
+
     await expect(rejected).resolves.toMatchObject([
       {
         status: "rejected",
@@ -130,6 +141,7 @@ describe("large Secret operation lifecycle", () => {
       sender_id: "sender",
       secret: task.secret,
     };
+
     expect(readTransfer(event)?.secret).toStrictEqual(task.secret);
     expect(
       readTransfer({ ...event, secret: { ...task.secret, version: 99 } })
@@ -146,6 +158,7 @@ describe("large Secret operation lifecycle", () => {
       name: "AbortError",
       message: "Aborted",
     });
+
     await expect(rejected).resolves.toMatchObject([
       {
         status: "rejected",
@@ -199,12 +212,14 @@ describe("large Secret operation lifecycle", () => {
       {},
       (prepared) => {
         expect(prepared.signals).toStrictEqual(signals);
+
         return Promise.resolve("uploaded");
       },
       new AbortController().signal,
       () => null
     );
     await vi.advanceTimersByTimeAsync(2000);
+
     expect(TestWorker.latest.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "seal-file-v3",
@@ -213,6 +228,7 @@ describe("large Secret operation lifecycle", () => {
       }),
       expect.any(Array)
     );
+
     TestWorker.latest.reply({
       action: "sealed",
       secret: {
@@ -223,6 +239,7 @@ describe("large Secret operation lifecycle", () => {
       },
       signals,
     });
+
     await expect(send).resolves.toBe("uploaded");
   });
 });

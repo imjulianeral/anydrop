@@ -2,6 +2,8 @@ import { argon2Sync, createDecipheriv, hkdfSync } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
+import "#/lib/wasm/argon2.ts";
+
 import {
   openSecretV3,
   sealFileV3,
@@ -35,6 +37,7 @@ describe("Secrets", () => {
       ciphertext: fromBase64("YWgntqOabZFWTOnG+gZRY8v9xM2qzhslv+G0DFGXRTqRDSw=")
         .buffer,
     };
+
     await expect(openSecret(sealed, password, "text")).resolves.toStrictEqual({
       kind: "text",
       body: "Legacy fixture 🔒",
@@ -44,6 +47,7 @@ describe("Secrets", () => {
   it("encrypts Unicode messages and interoperates with native Argon2id and AES-GCM", async () => {
     const body = "A private message 🔒\n秘密";
     const sealed = await sealText(body, password);
+
     await expect(openSecret(sealed, password, "text")).resolves.toStrictEqual({
       kind: "text",
       body,
@@ -74,12 +78,14 @@ describe("Secrets", () => {
       decipher.update(ciphertext.subarray(0, -16)),
       decipher.final(),
     ]);
+
     expect(plaintext.toString()).toBe(body);
   });
 
   it("uses fresh salts and IVs for repeated content and passwords", async () => {
     const first = await sealText("same message", password);
     const second = await sealText("same message", password);
+
     expect(first.secret.salt).not.toBe(second.secret.salt);
     expect(first.secret.iv).not.toBe(second.secret.iv);
     expect(new Uint8Array(first.ciphertext)).not.toStrictEqual(
@@ -89,14 +95,17 @@ describe("Secrets", () => {
 
   it("rejects wrong passwords, altered ciphertext, and changed content kinds", async () => {
     const sealed = await sealText("private", password);
+
     await expect(openSecret(sealed, "wrong password", "text")).rejects.toThrow(
       "Could not unlock"
     );
     await expect(openSecret(sealed, password, "file")).rejects.toThrow(
       "Could not unlock"
     );
+
     const bytes = new Uint8Array(sealed.ciphertext);
     bytes[0] = (bytes[0] + 1) % 256;
+
     await expect(openSecret(sealed, password, "text")).rejects.toThrow(
       "Could not unlock"
     );
@@ -108,10 +117,13 @@ describe("Secrets", () => {
       type: "image/svg+xml",
     });
     const sealed = await sealFile(file, password);
+
     expect(new TextDecoder().decode(sealed.ciphertext)).not.toContain(
       file.name
     );
+
     const opened = await openSecret(sealed, password, "file");
+
     expect(opened).toStrictEqual({
       kind: "file",
       filename: file.name,
@@ -119,15 +131,18 @@ describe("Secrets", () => {
       bytes: bytes.buffer,
     });
     expect(opened.kind).toBe("file");
+
     if (opened.kind !== "file") {
       throw new Error("Expected a file");
     }
+
     expect(new Uint8Array(opened.bytes)).toStrictEqual(bytes);
   });
 
   it("supports empty files and full-sized messages", async () => {
     const file = new File([], "empty.txt");
     const sealedFile = await sealFile(file, password);
+
     await expect(
       openSecret(sealedFile, password, "file")
     ).resolves.toStrictEqual({
@@ -136,8 +151,10 @@ describe("Secrets", () => {
       contentType: "",
       bytes: new ArrayBuffer(0),
     });
+
     const body = "x".repeat(65_536);
     const message = await sealText(body, password);
+
     await expect(openSecret(message, password, "text")).resolves.toStrictEqual({
       kind: "text",
       body,
@@ -149,16 +166,21 @@ describe("Secrets", () => {
     await expect(sealText("🔒".repeat(20_000), password)).rejects.toThrow(
       "64 KiB"
     );
+
     const file = new File([], "large.txt");
     Object.defineProperty(file, "size", { value: maxSecretFileBytes + 1 });
+
     await expect(sealFile(file, password)).rejects.toThrow("100 MiB");
   });
 
   it("rejects unsupported versions, costly KDF parameters and malformed salts", async () => {
     const sealed = await sealText("private", password);
+
     expect(isSecret({ ...sealed.secret, version: 2 })).toBeFalsy();
     expect(isSecret({ ...sealed.secret, salt: "not base64" })).toBeFalsy();
+
     Object.assign(sealed.secret, { memory: 2_147_483_647 });
+
     await expect(openSecret(sealed, password, "text")).rejects.toThrow(
       "Unsupported"
     );
@@ -168,12 +190,14 @@ describe("Secrets", () => {
 describe("always-on v3 encryption", () => {
   it("encrypts without a password and derives the specified HKDF key", async () => {
     const sealed = await sealTextV3("private 🔒");
+
     expect(sealed.secret.password).toBeFalsy();
     expect(sealed.secret).not.toHaveProperty("salt");
     expect(sealed.secret).not.toHaveProperty("masterKey");
     await expect(
       openSecretV3(sealed, sealed.masterKey, undefined, "text")
     ).resolves.toStrictEqual({ kind: "text", body: "private 🔒" });
+
     const key = hkdfSync(
       "sha256",
       sealed.masterKey,
@@ -191,6 +215,7 @@ describe("always-on v3 encryption", () => {
       Buffer.from("anyshare:secrets:3:text:hkdf-sha256:aes-256-gcm:nopw:")
     );
     decipher.setAuthTag(bytes.subarray(-16));
+
     expect(
       Buffer.concat([
         decipher.update(bytes.subarray(0, -16)),
@@ -201,6 +226,7 @@ describe("always-on v3 encryption", () => {
 
   it("rejects a wrong master key or content kind", async () => {
     const sealed = await sealTextV3("private 🔒");
+
     await expect(
       openSecretV3(sealed, new Uint8Array(32), undefined, "text")
     ).rejects.toThrow(unlockError);
@@ -211,6 +237,7 @@ describe("always-on v3 encryption", () => {
 
   it("requires both the master key and optional password", async () => {
     const sealed = await sealTextV3("two locks", { password });
+
     await expect(
       openSecretV3(sealed, sealed.masterKey, password, "text")
     ).resolves.toStrictEqual({ kind: "text", body: "two locks" });
@@ -220,11 +247,13 @@ describe("always-on v3 encryption", () => {
     await expect(
       openSecretV3(sealed, sealed.masterKey, undefined, "text")
     ).rejects.toThrow(unlockError);
+
     const altered = {
       ...sealed,
       secret: { ...sealed.secret, password: false },
     };
     delete altered.secret.salt;
+
     await expect(
       openSecretV3(altered, sealed.masterKey, undefined, "text")
     ).rejects.toThrow(unlockError);
@@ -235,6 +264,7 @@ describe("always-on v3 encryption", () => {
       type: "image/svg+xml",
     });
     const sealed = await sealFileV3(file);
+
     expect(new TextDecoder().decode(sealed.ciphertext)).not.toContain(
       file.name
     );
@@ -246,8 +276,10 @@ describe("always-on v3 encryption", () => {
       contentType: file.type,
       bytes: await file.arrayBuffer(),
     });
+
     const bytes = new Uint8Array(sealed.ciphertext);
     bytes[0] = (bytes[0] + 1) % 256;
+
     await expect(
       openSecretV3(sealed, sealed.masterKey, undefined, "file")
     ).rejects.toThrow(unlockError);

@@ -16,6 +16,7 @@ describe("link page preview messages", () => {
       background: "image",
       background_image_url: "/media/background.png",
     };
+
     expect(
       readLinkPreviewDesign({ type: LINK_PREVIEW_DESIGN, design })
     ).toStrictEqual(design);

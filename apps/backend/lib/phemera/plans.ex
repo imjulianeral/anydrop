@@ -74,9 +74,9 @@ defmodule Phemera.Plans do
   }
 
   @prices %{
-    "pro" => %{month: 400, year: 4_000},
-    "team" => %{month: 2_500, year: 25_000},
-    "multi_team" => %{month: 5_000, year: 50_000},
+    "pro" => %{month: 500, year: 5_000},
+    "team" => %{month: 3_000, year: 30_000},
+    "multi_team" => %{month: 6_500, year: 65_000},
     "extra_domain" => %{month: 100, year: 1_000}
   }
 

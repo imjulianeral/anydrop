@@ -15,6 +15,7 @@ describe("animated favicon", () => {
 
   it("starts the loop on the full logo", () => {
     const frame = faviconFrame(0);
+
     expect(frame).toContain('fill-opacity="0.220"');
     expect(frame).toContain('fill-opacity="0.450"');
     expect(frame).toContain('fill-opacity="1.000"');

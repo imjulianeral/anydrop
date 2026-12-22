@@ -28,7 +28,7 @@ Explain intent in names. Explain rationale in an ADR or the PR description. When
 
 ## Enforcement
 
-- **TypeScript/JavaScript**: `landmines-style/no-comments` is an error in `oxlint.config.ts`, with no allowed prefixes and no TSDoc exemption (`publicApi: []`).
+- **TypeScript/JavaScript**: `landmines/no-comments` is an error in `oxlint.config.ts`, with no allowed prefixes and no TSDoc exemption (`publicApi: []`).
 - **Elixir**: `#` comments are counted by `scripts/comments/elixir-comments.exs`.
 - **Ratchet**: `scripts/comments/ratchet.ts` (`nub run check:comments`) compares comment counts per file against `scripts/comments/baseline.json`. It fails when a file gains comments or a new file has any. The oxlint rule is off only for the files in the baseline, so the editor flags comments everywhere else. When a file's count drops, `nub run check:comments --update` tightens the baseline. It never loosens it.
 - **Repeating the sweep**: the `/delete-comment` skill (`.claude/skills/delete-comment/`) runs this triage on whatever is left in the baseline.

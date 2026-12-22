@@ -75,6 +75,7 @@ export function getAudioContext(): AudioContext | null {
     context = new Ctor();
   }
   if (context.state === "suspended") {
+    // oxlint-disable-next-line landmines/no-silent-catch -- Browsers refuse until the page is touched; the next sound tries again.
     void context.resume().catch(() => null);
   }
   return context;

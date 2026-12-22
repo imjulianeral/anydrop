@@ -12,6 +12,7 @@ describe("expired countdown", () => {
         expired
       />
     );
+
     expect(markup).toContain("Expired");
     expect(markup).not.toContain("Deletes in");
     expect(markup).toContain('<circle class="stroke-destructive"');
@@ -25,6 +26,7 @@ describe("expired countdown", () => {
         expiresAt="2000-09-20T18:00:00Z"
       />
     );
+
     expect(markup).toContain("Expired");
     expect(markup).toContain('<circle class="stroke-destructive"');
   });
@@ -35,6 +37,7 @@ describe("permanent countdown", () => {
     const markup = renderToStaticMarkup(
       <ExpiryCountdown createdAt="2099-09-20T12:00:00Z" expiresAt={null} />
     );
+
     expect(markup).toContain("Permanent link");
     expect(markup).not.toContain("<circle");
   });
@@ -48,6 +51,7 @@ describe("permanent countdown", () => {
         format="duration"
       />
     );
+
     expect(markup).toContain("Expired");
     expect(markup).not.toContain("Never expires");
   });

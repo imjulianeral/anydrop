@@ -61,6 +61,7 @@ const renderSection = (
 describe("email forms", () => {
   it("sign-in asks for the current password and offers a reset", () => {
     const markup = renderForm("email-signin");
+
     expect(markup).toContain('aria-label="Show password"');
     expect(markup).toContain('autoComplete="current-password"');
     expect(markup).toContain("Forgot password?");
@@ -69,6 +70,7 @@ describe("email forms", () => {
 
   it("sign-up asks for a name and a new password, and waits for a long enough one", () => {
     const markup = renderForm("email-signup");
+
     expect(markup).toContain("Your name");
     expect(markup).toContain('autoComplete="new-password"');
     expect(markup).toContain('placeholder="At least 12 characters"');
@@ -78,6 +80,7 @@ describe("email forms", () => {
 
   it("a reset request needs only the address", () => {
     const markup = renderForm("email-forgot");
+
     expect(markup).not.toContain('type="password"');
     expect(markup).toContain("Email me a reset link");
     expect(markup).not.toMatch(/<button[^>]*type="submit"[^>]*disabled=""/u);
@@ -114,6 +117,7 @@ describe("email forms", () => {
         onDone={noop}
       />
     );
+
     expect(markup).toContain("If ada@example.com has an account");
   });
 });
@@ -125,6 +129,7 @@ describe("password section", () => {
 
   it("lets a confirmed password be changed, but not removed as the last way in", () => {
     const confirmed = { confirmed: true, email: "ada@example.com" };
+
     expect(renderSection(confirmed, false)).toContain("Change");
     expect(renderSection(confirmed, false)).not.toMatch(
       /<button[^>]*disabled=""[^>]*aria-label="Remove password"/u
@@ -139,6 +144,7 @@ describe("password section", () => {
       { confirmed: false, email: "ada@example.com" },
       true
     );
+
     expect(markup).toContain("Resend");
     expect(markup).toContain("Follow the link we emailed");
     expect(markup).not.toMatch(
