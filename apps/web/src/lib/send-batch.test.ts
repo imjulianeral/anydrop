@@ -21,7 +21,9 @@ describe(sendBatch, () => {
     await expect(sendBatch(tasks, completed)).rejects.toThrow(
       "2 of 3 deliveries completed"
     );
+
     await sendBatch(tasks, completed);
+
     expect(attempts).toStrictEqual([1, 2, 1]);
     expect(completed.size).toBe(3);
   });
@@ -48,11 +50,14 @@ describe(sendBatch, () => {
         },
       },
     ];
+
     await expect(
       sendBatch(tasks, completed, controller.signal)
     ).rejects.toThrow("Cancelled");
     expect(secondDeliveries).toBe(0);
+
     await sendBatch(tasks, completed);
+
     expect(secondDeliveries).toBe(1);
   });
 
@@ -73,6 +78,7 @@ describe(sendBatch, () => {
     }));
     const completed = new Set<string>();
     await sendBatch(tasks, completed, undefined, { concurrency: 3 });
+
     expect(peak).toBe(3);
     expect(completed.size).toBe(6);
   });
@@ -105,13 +111,16 @@ describe(sendBatch, () => {
       undefined,
       { concurrency: 4, memoryBytes: 100 }
     );
+
     expect(log.indexOf("start staged-2")).toBeGreaterThan(
       log.indexOf("end staged-1")
     );
     expect(log.indexOf("start small-2")).toBeGreaterThan(
       log.indexOf("end small-1")
     );
+
     const stagedAndInMemoryOverlap = log.indexOf("start small-1");
+
     expect(stagedAndInMemoryOverlap).toBeLessThan(log.indexOf("end staged-1"));
   });
 
@@ -127,6 +136,7 @@ describe(sendBatch, () => {
       },
     }));
     await sendBatch(tasks, new Set());
+
     expect(order).toStrictEqual([
       "start first",
       "end first",

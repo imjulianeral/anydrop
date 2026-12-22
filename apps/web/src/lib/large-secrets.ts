@@ -1,3 +1,4 @@
+import { ignoreFailure } from "./best-effort.ts";
 import type { ContentSignals } from "./content-signals.ts";
 import type { SealOptions } from "./secret-crypto.ts";
 import { maxSecretFileBytes } from "./secret-format.ts";
@@ -113,7 +114,7 @@ export const withPreparedFile = async <T>(
         throw error;
       } finally {
         masterKey.fill(0);
-        void removeStaging(root).catch(() => null);
+        void removeStaging(root).catch(ignoreFailure);
       }
     }
   );

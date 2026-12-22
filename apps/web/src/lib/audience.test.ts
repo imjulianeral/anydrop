@@ -101,6 +101,7 @@ describe("hour grid", () => {
 
   it("ignores malformed values and has no peak without opens", () => {
     const { grid, max } = hourGrid([{ value: "9-99", count: 3, percent: 0 }]);
+
     expect(max).toBe(0);
     expect(peakHour(grid)).toBeNull();
   });

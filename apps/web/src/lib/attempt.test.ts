@@ -5,6 +5,7 @@ import { attempt } from "./attempt.ts";
 describe(attempt, () => {
   it("returns the task result and settles", async () => {
     const onSettled = vi.fn<() => void>();
+
     await expect(
       attempt(() => Promise.resolve(1), { onSettled })
     ).resolves.toBe(1);
@@ -20,12 +21,14 @@ describe(attempt, () => {
       },
       onSettled: () => calls.push("settled"),
     });
+
     expect(result).toBe("boom");
     expect(calls).toStrictEqual(["error", "settled"]);
   });
 
   it("rethrows without an error handler, after settling", async () => {
     const onSettled = vi.fn<() => void>();
+
     await expect(
       attempt(() => Promise.reject(new Error("boom")), { onSettled })
     ).rejects.toThrow("boom");

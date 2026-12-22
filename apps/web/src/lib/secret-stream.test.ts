@@ -3,6 +3,8 @@ import { argon2Sync } from "node:crypto";
 import sodium from "libsodium-wrappers";
 import { describe, expect, it, vi } from "vitest";
 
+import "#/lib/wasm/argon2.ts";
+
 import { maxFileBytes } from "./config.ts";
 import { fromBase64, isSecret } from "./secret-format.ts";
 import {
@@ -92,6 +94,7 @@ describe("streaming Secrets", () => {
           cipherBytes: sealed.cipher.length,
         }
       );
+
       expect(info).toMatchObject({
         filename: sealed.file.name,
         contentType: sealed.file.type,
@@ -140,10 +143,13 @@ describe("streaming Secrets", () => {
       sealed.parts[1],
       aad
     );
+
     expect(result).not.toBeFalsy();
+
     if (!result) {
       throw new Error("Invalid metadata");
     }
+
     expect(JSON.parse(new TextDecoder().decode(result.message))).toStrictEqual({
       filename: "秘密.svg",
       contentType: "image/svg+xml",
@@ -165,9 +171,12 @@ describe("streaming Secrets", () => {
       ...options(),
       cipherBytes: sealed.cipher.length,
     });
+
     expect(info.byteSize).toBe(sealed.bytes.length);
     expect(cancel).toHaveBeenCalledOnce();
+
     const target = destination();
+
     await expect(
       openStream(source(sealed.cipher), sealed.secret, password, {
         ...options(),
@@ -187,6 +196,7 @@ describe("streaming Secrets", () => {
       [{ ...sealed.secret, memory: 2 ** 30 }, password],
     ] as const) {
       const target = destination();
+
       // oxlint-disable-next-line no-await-in-loop
       await expect(
         openStream(
@@ -203,6 +213,7 @@ describe("streaming Secrets", () => {
       expect(target.close).not.toHaveBeenCalled();
       expect(target.abort).toHaveBeenCalledOnce();
     }
+
     expect(isSecret({ ...sealed.secret, iv: "extra" })).toBeFalsy();
   });
 
@@ -222,6 +233,7 @@ describe("streaming Secrets", () => {
     ];
     for (const candidate of candidates) {
       const target = destination();
+
       // oxlint-disable-next-line no-await-in-loop
       await expect(
         openStream(source(candidate), sealed.secret, password, {
@@ -239,6 +251,7 @@ describe("streaming Secrets", () => {
     const sealed = await seal(0);
     const bad = new Uint8Array(sealed.cipher);
     new DataView(bad.buffer).setUint32(32, 0xff_ff_ff_ff);
+
     await expect(
       openStream(source(bad, 1), sealed.secret, password, {
         ...options(),
@@ -265,6 +278,7 @@ describe("streaming Secrets", () => {
       close,
       abort,
     });
+
     await expect(
       openStream(source(sealed.cipher), sealed.secret, password, {
         signal: controller.signal,
@@ -286,6 +300,7 @@ describe("streaming Secrets", () => {
       },
       close,
     });
+
     await expect(
       openStream(source(sealed.cipher), sealed.secret, password, {
         ...options(),
@@ -312,6 +327,7 @@ describe("streaming Secrets", () => {
         value: (start: number, end: number) => {
           expect(writing).toBeFalsy();
           expect(end - start).toBeLessThanOrEqual(secretRecordBytes);
+
           return new Blob([new Uint8Array(Math.min(end, size) - start)]);
         },
       },
@@ -319,8 +335,11 @@ describe("streaming Secrets", () => {
     const sink = new WritableStream<Uint8Array>({
       async write(bytes) {
         expect(writing).toBeFalsy();
+
         writing = true;
+
         expect(bytes.length).toBeLessThanOrEqual(secretRecordBytes + 17);
+
         await new Promise((resolve) => {
           setTimeout(resolve, 0);
         });
@@ -329,6 +348,7 @@ describe("streaming Secrets", () => {
       },
     });
     await sealStream(file, password, sink, options());
+
     expect(written).toBe(
       streamCipherSize(size, encodeFileMetadata(file).length)
     );
@@ -347,6 +367,7 @@ describe("streaming Secrets", () => {
         high = middle - 1;
       }
     }
+
     expect(streamCipherSize(low, 4096)).toBeLessThanOrEqual(maxFileBytes);
     expect(() => streamCipherSize(low + 1, 4096)).toThrow("size limit");
     expect(() => streamCipherSize(Number.MAX_SAFE_INTEGER, 1)).toThrow(
@@ -369,6 +390,7 @@ describe("v3 streams", () => {
       destination().sink,
       { ...options(), onPlaintext: (chunk) => seen.push(new Uint8Array(chunk)) }
     );
+
     expect(seen).toHaveLength(2);
     expect(new Uint8Array(await new Blob(seen).arrayBuffer())).toStrictEqual(
       bytes
@@ -402,6 +424,7 @@ describe("v3 streams", () => {
         optionalPassword,
         { ...options(), sink: target.sink, cipherBytes: cipher.length }
       );
+
       expect(info.filename).toBe(file.name);
       expect(
         new Uint8Array(
@@ -419,7 +442,9 @@ describe("v3 streams", () => {
           { ...options(), cipherBytes: cipher.length }
         )
       ).rejects.toThrow("Could not unlock");
+
       const truncated = destination();
+
       await expect(
         openStreamV3(
           source(cipher.subarray(0, -1)),

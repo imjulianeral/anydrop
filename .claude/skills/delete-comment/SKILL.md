@@ -14,7 +14,7 @@ Owned code in this repo carries no prose comments ([ADR 0001](../../../docs/adr/
 nub run check:comments --list          # every comment the ratchet sees, as file:line
 ```
 
-This covers TS/JS (oxlint `landmines-style/no-comments` with the baseline override turned off) and Elixir `#` comments under `apps/backend`. It already leaves out functional directives, generated files and shadcn/bklit registry copies (`REGISTRY_COPIES` in `oxlint.config.ts`), so don't sweep those. Elixir `@doc` and `@moduledoc` stay.
+This covers TS/JS (oxlint `landmines/no-comments` with the baseline override turned off) and Elixir `#` comments under `apps/backend`. It already leaves out functional directives, generated files and shadcn/bklit registry copies (`REGISTRY_COPIES` in `oxlint.config.ts`), so don't sweep those. Elixir `@doc` and `@moduledoc` stay.
 
 If arguments were given, keep only the matching lines. Read each comment together with the code right after it before deciding anything.
 

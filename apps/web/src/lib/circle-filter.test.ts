@@ -38,6 +38,7 @@ const newcomer = peer("newcomer");
 describe("circle filters", () => {
   it("split devices into yours and everyone else's", () => {
     const peers = [mine, teammate, nearby, newcomer];
+
     expect(peersFor("mine", peers)).toStrictEqual([mine]);
     expect(peersFor("others", peers)).toStrictEqual([
       teammate,
@@ -49,6 +50,7 @@ describe("circle filters", () => {
 
   it("show groups only under groups", () => {
     const groups = [group("family")];
+
     expect(groupsFor("groups", groups)).toStrictEqual(groups);
     expect(groupsFor("mine", groups)).toStrictEqual([]);
     expect(groupsFor("others", groups)).toStrictEqual([]);
@@ -56,6 +58,7 @@ describe("circle filters", () => {
 
   it("start on the tab holding the selection", () => {
     const base = { peers: [mine, nearby], groups: [group("family")] };
+
     expect(
       defaultCircleFilter({
         ...base,
@@ -74,6 +77,7 @@ describe("circle filters", () => {
 
   it("otherwise start on the first tab with something in it", () => {
     const none = { selectedPeer: null, selectedGroup: null };
+
     expect(
       defaultCircleFilter({ ...none, peers: [nearby, mine], groups: [] })
     ).toBe("mine");
@@ -104,6 +108,7 @@ describe("circles by plan", () => {
       [group("studio")],
       everything
     );
+
     expect(circles.groups).toHaveLength(1);
     expect(peersFor("mine", circles.peers)).toStrictEqual([mine]);
   });
@@ -114,6 +119,7 @@ describe("circles by plan", () => {
       [group("studio")],
       nearbyOnly
     );
+
     expect(circles.groups).toStrictEqual([]);
     expect(peersFor("mine", circles.peers)).toStrictEqual([]);
     expect(

@@ -43,6 +43,7 @@ describe("transfers sealed by the backend", () => {
       "file"
     );
     const bytes = opened.kind === "file" ? opened.bytes : new ArrayBuffer(0);
+
     expect({ ...opened, bytes: new TextDecoder().decode(bytes) }).toStrictEqual(
       {
         kind: "file",

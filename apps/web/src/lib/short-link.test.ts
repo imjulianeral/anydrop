@@ -57,6 +57,7 @@ describe(teamDomainRedirect, () => {
       404,
       "https://links.acme.com/s/ABC1234"
     );
+
     expect(teamDomainRedirect(moved, here)).toBe(
       "https://links.acme.com/s/ABC1234?utm_source=mail#key"
     );
@@ -91,6 +92,7 @@ describe(mainSiteRedirect, () => {
   beforeEach(() => {
     vi.stubEnv("VITE_WEBSITE_ORIGIN", "https://phemera.link");
   });
+
   afterEach(() => {
     vi.unstubAllEnvs();
   });

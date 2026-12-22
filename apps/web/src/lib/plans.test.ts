@@ -92,6 +92,7 @@ describe("the pricing ledger", () => {
     visit(
       `${planChoiceHref({ interval: "year", plan: "team" })}&billing=success`
     );
+
     expect(takePlanChoiceFromUrl()).toStrictEqual({
       interval: "year",
       plan: "team",
@@ -103,6 +104,7 @@ describe("the pricing ledger", () => {
 
   it("ignores plans that aren't for sale", () => {
     visit("/?plan=enterprise&cadence=year");
+
     expect(takePlanChoiceFromUrl()).toBeNull();
     expect(takePlanChoice()).toBeNull();
   });

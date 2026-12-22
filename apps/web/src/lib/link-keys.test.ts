@@ -16,8 +16,11 @@ describe("fragment keys", () => {
   it("copies the complete URL in the creating browser only", () => {
     const key = crypto.getRandomValues(new Uint8Array(32));
     const code = "ABC1234";
+
     expect(linkPageUrl(code)).toBe(`${location.origin}/s/ABC1234`);
+
     rememberLinkKey(code, key);
+
     expect(linkPageUrl(code)).toMatch(/\/s\/ABC1234#[A-Za-z0-9_-]{43}$/u);
     expect(parseFragmentKey(new URL(linkPageUrl(code)).hash)).toStrictEqual(
       key
@@ -28,6 +31,7 @@ describe("fragment keys", () => {
 
   it("round-trips canonical Base64url", () => {
     const key = crypto.getRandomValues(new Uint8Array(32));
+
     expect(fromBase64Url(toBase64Url(key))).toStrictEqual(key);
   });
 
@@ -43,6 +47,7 @@ describe("fragment keys", () => {
       expect(parseFragmentKey(hash)).toBeNull();
     }
     localStorage.setItem("phemera.link-keys", "broken");
+
     expect(loadLinkKey("ABC1234")).toBeNull();
   });
 
@@ -54,6 +59,7 @@ describe("fragment keys", () => {
       password: false,
       iv: "AAAAAAAAAAAAAAAA",
     };
+
     expect(isSecret(secret)).toBeTruthy();
     expect(
       isSecret({ ...secret, salt: "AAAAAAAAAAAAAAAAAAAAAA==" })
@@ -72,6 +78,7 @@ describe("fragment keys", () => {
       password: false,
       iv: "AAAAAAAAAAAAAAAA",
     };
+
     expect(isSecret({ ...secret, wrap: {} })).toBeFalsy();
     expect(
       isSecret({ ...secret, cipher: "secretstream-xchacha20poly1305" })

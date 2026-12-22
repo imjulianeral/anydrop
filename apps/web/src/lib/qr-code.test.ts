@@ -15,6 +15,7 @@ const darkCount = (text: string) =>
 describe(qrShape, () => {
   it("adds the quiet zone around the code", () => {
     const { modules } = QRCode.create(url, { errorCorrectionLevel: "M" });
+
     expect(qrShape(url).size).toBe(modules.size + QR_QUIET_ZONE * 2);
   });
 
@@ -27,6 +28,7 @@ describe(qrShape, () => {
       (sum, run) => sum + Number(run.groups?.width),
       0
     );
+
     expect(covered).toBe(darkCount(url));
   });
 
@@ -40,6 +42,7 @@ describe(qrSvgFile, () => {
   it("draws Ink modules on a Paper square", () => {
     const shape = qrShape(url);
     const svg = qrSvgFile(shape);
+
     expect(svg).toContain(`viewBox="0 0 ${shape.size} ${shape.size}"`);
     expect(svg).toContain('fill="#fafafa"');
     expect(svg).toContain(`<path d="${shape.path}" fill="#0a0a0a"/>`);

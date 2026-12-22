@@ -22,13 +22,16 @@ describe("device key delivery", () => {
       new Uint8Array(await crypto.subtle.exportKey("spki", recipient.publicKey))
     );
     const wrap = await wrapMasterKey(masterKey, publicSpki);
+
     await expect(
       unwrapMasterKey(wrap, recipient.privateKey)
     ).resolves.toStrictEqual(masterKey);
     await expect(unwrapMasterKey(wrap, stranger.privateKey)).rejects.toThrow(
       "Could not unlock this transfer."
     );
+
     const repeated = await wrapMasterKey(masterKey, publicSpki);
+
     expect(repeated.ephemeral_public).not.toBe(wrap.ephemeral_public);
     expect(repeated.ciphertext).not.toBe(wrap.ciphertext);
   });
@@ -37,9 +40,12 @@ describe("device key delivery", () => {
     localStorage.setItem(ECDH_STORAGE_KEY, "broken");
     const first = await loadDeviceKeyPair();
     const next = await loadDeviceKeyPair();
+
     expect(next.publicSpki).toBe(first.publicSpki);
     expect(next.privateKey.extractable).toBeFalsy();
+
     const masterKey = crypto.getRandomValues(new Uint8Array(32));
+
     await expect(
       unwrapMasterKey(
         await wrapMasterKey(masterKey, first.publicSpki),

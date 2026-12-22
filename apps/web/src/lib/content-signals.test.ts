@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
+import "#/lib/wasm/digests.ts";
+
 import { createSignalHasher, hashFile } from "./content-signals.ts";
 
 const digest = (algorithm: string, bytes: Uint8Array) =>
@@ -30,12 +32,14 @@ describe("content signal hashing", () => {
       md5: digest("md5", bytes),
       sha256: digest("sha256", bytes),
     };
+
     await expect(hashFile(new Blob([bytes]))).resolves.toStrictEqual(expected);
 
     const hasher = await createSignalHasher();
     for (let offset = 0; offset < bytes.length; offset += 65_536) {
       hasher.update(bytes.subarray(offset, offset + 65_536));
     }
+
     expect(hasher.digest()).toStrictEqual(expected);
   });
 });

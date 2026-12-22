@@ -69,6 +69,7 @@ describe("authentication", () => {
     answer("post", "logout", () => HttpResponse.json({ ok: true }));
     await authRequest("logout", "csrf");
     const [request] = sent;
+
     expect(new URL(request?.url ?? "").origin).toBe(location.origin);
     expect(request?.credentials).toBe("same-origin");
     expect(request?.headers.get("Content-Type")).toBe("application/json");
@@ -79,6 +80,7 @@ describe("authentication", () => {
     answer("post", "passkeys/registration/options", () =>
       HttpResponse.json({ challenge: "challenge" })
     );
+
     await expect(addPasskey("csrf", "app")).rejects.toThrow(
       "WebAuthn is not supported"
     );
@@ -98,6 +100,7 @@ describe("authentication", () => {
       password: "correct horse battery",
     };
     await signUpWithEmail("csrf", account);
+
     await expect(
       setPassword("csrf", { password: "a brand new password" })
     ).resolves.toMatchObject({ status: "updated" });
@@ -123,6 +126,7 @@ describe("authentication", () => {
           { status: 401 }
         )
     );
+
     await expect(signIn()).resolves.toBe("signed_in");
     await expect(signIn()).resolves.toBe("unconfirmed");
     await expect(signIn()).rejects.toThrow("Wrong email or password.");
@@ -144,6 +148,7 @@ describe("authentication", () => {
     const refused = await confirmEmail("csrf", "token").catch(
       (error: unknown) => error
     );
+
     expect(isPasswordRequired(refused)).toBeTruthy();
     await expect(
       confirmEmail("csrf", "token", "correct horse battery")
@@ -164,6 +169,7 @@ describe("authentication", () => {
     const failure = await authRequest("account", "csrf", undefined, "DELETE")
       .then(() => null)
       .catch((error: unknown) => error);
+
     expect(failure).toBeInstanceOf(AuthError);
     expect(isReauthRequired(failure)).toBeTruthy();
     expect(isReauthRequired(new Error("other"))).toBeFalsy();
@@ -183,6 +189,7 @@ describe("authentication", () => {
       "passkeys/authentication",
       () => new HttpResponse("Unavailable", { status: 503 })
     );
+
     await expect(authRequest("logout", "csrf")).rejects.toThrow(
       "Sign in again"
     );
@@ -203,6 +210,7 @@ describe("authentication", () => {
     );
     const signedOut = authRequest("logout", "csrf");
     await vi.runAllTimersAsync();
+
     await expect(signedOut).resolves.toStrictEqual({ ok: true });
     expect(sent).toHaveLength(3);
 
@@ -219,7 +227,9 @@ describe("authentication", () => {
       expect(authRequest("session")).rejects.toThrow("Couldn't reach Phemera"),
       vi.runAllTimersAsync(),
     ]);
+
     expect(sent).toHaveLength(AUTH_RETRY_DELAYS_MS.length + 1);
+
     vi.useRealTimers();
   });
 });

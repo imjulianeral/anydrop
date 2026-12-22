@@ -43,6 +43,7 @@ describe("device claims", () => {
       claim("accepted", "accepted"),
       claim("declined", "declined"),
     ];
+
     expect(pendingClaims(claims, now).map((item) => item.id)).toStrictEqual([
       "live",
     ]);
@@ -53,6 +54,7 @@ describe("device claims", () => {
       [claim("one", "pending")],
       claim("one", "accepted")
     );
+
     expect(merged).toStrictEqual([]);
   });
 });
@@ -66,6 +68,7 @@ describe("claimable peers", () => {
       peer("teammate", { relation: "team", saved: true }),
       peer("unknown"),
     ];
+
     expect(claimablePeers(peers).map((item) => item.id)).toStrictEqual([
       "nearby",
     ]);

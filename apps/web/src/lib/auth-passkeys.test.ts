@@ -1,4 +1,4 @@
-/* oxlint-disable landmines-testing/no-test-doubles -- No authenticator exists outside a real browser, so the WebAuthn ceremony and Signal API are the replaced boundary; the network still goes through MSW. */
+/* oxlint-disable landmines/no-test-doubles -- No authenticator exists outside a real browser, so the WebAuthn ceremony and Signal API are the replaced boundary; the network still goes through MSW. */
 import {
   startAuthentication,
   startRegistration,
@@ -59,6 +59,7 @@ describe("passkeys", () => {
     );
     answer("passkeys/authentication", () => HttpResponse.json({ ok: true }));
     await signInWithPasskey("csrf", "security_key", "phemera.test");
+
     expect(startAuthentication).toHaveBeenCalledWith({
       optionsJSON: { challenge: "challenge" },
     });
@@ -81,6 +82,7 @@ describe("passkeys", () => {
     );
     answer("passkeys/signup", () => HttpResponse.json({ ok: true }));
     await signUpWithPasskey("csrf", "Ada", "app");
+
     await expect(sentBodies()).resolves.toStrictEqual([
       {
         path: "/auth/passkeys/signup/options",
@@ -107,6 +109,7 @@ describe("passkeys", () => {
         { status: 422 }
       )
     );
+
     await expect(
       signInWithPasskey("csrf", "app", "phemera.test")
     ).rejects.toThrow("Unknown");
@@ -151,6 +154,7 @@ describe("passkeys", () => {
       signalCurrentUserDetails,
     });
     await signalAccount("phemera.test", user);
+
     expect(signalAllAcceptedCredentials).toHaveBeenCalledWith({
       rpId: "phemera.test",
       userId: "dXNlcg",

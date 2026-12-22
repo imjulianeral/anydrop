@@ -16,6 +16,7 @@ describe("link page design", () => {
     "the %s background carries the accent color",
     (shader) => {
       const props = linkShaderProps(shader, "#ff5500", false);
+
       expect(props.variant).toBe(shader);
       expect(JSON.stringify(props)).toContain("#ff5500");
     }
@@ -46,6 +47,7 @@ describe("link page design", () => {
     await uploadLinkImage("csrf", "logo", logo);
 
     const [upload] = uploads;
+
     expect(uploads).toHaveLength(1);
     expect(upload?.headers.get("Content-Type")).toBe("image/png");
     expect(upload?.headers.get("X-CSRF-Token")).toBe("csrf");

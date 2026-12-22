@@ -78,14 +78,14 @@ export default defineConfig({
   ],
   jsPlugins: ["@shadcn/lint", ...(landmines.jsPlugins ?? [])],
   rules: {
-    "landmines-style/no-comments": NO_COMMENTS,
-    "landmines-types/no-explicit-return-types": "off",
+    "landmines/no-comments": NO_COMMENTS,
+    "landmines/no-explicit-return-types": "off",
   },
   overrides: [
     {
       files: TEST_FILES,
       rules: {
-        "landmines-types/no-explicit-return-types": "error",
+        "landmines/no-explicit-return-types": "error",
       },
     },
     {
@@ -126,6 +126,7 @@ export default defineConfig({
     {
       files: COMPONENT_LIBRARIES,
       rules: {
+        "landmines/no-silent-catch": "off",
         "shadcn/no-arbitrary-values": "off",
         "shadcn/no-restyle": "off",
         "shadcn/require-static-classes": "off",
@@ -143,7 +144,7 @@ export default defineConfig({
     {
       files: REGISTRY_COPIES,
       rules: {
-        "landmines-style/no-comments": "off",
+        "landmines/no-comments": "off",
       },
     },
     ...(RATCHET_RUN || BASELINED_FILES.length === 0
@@ -152,7 +153,7 @@ export default defineConfig({
           {
             files: BASELINED_FILES,
             rules: {
-              "landmines-style/no-comments": "off" as const,
+              "landmines/no-comments": "off" as const,
             },
           },
         ]),

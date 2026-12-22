@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import "./api.ts";
+
 describe("download URLs", () => {
   let resolveAssetUrl: (url: string) => string = String;
 
@@ -15,6 +17,7 @@ describe("download URLs", () => {
 
   it("keeps decrypted file downloads in the browser when the API uses another origin", () => {
     const url = "blob:https://app.example.test/decrypted-file";
+
     expect(resolveAssetUrl(url)).toBe(url);
   });
 
@@ -22,7 +25,9 @@ describe("download URLs", () => {
     expect(resolveAssetUrl("/api/v1/files/file-1")).toBe(
       "https://api.example.test/api/v1/files/file-1"
     );
+
     const url = "https://storage.example.test/file-1";
+
     expect(resolveAssetUrl(url)).toBe(url);
   });
 });
