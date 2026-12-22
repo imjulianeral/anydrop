@@ -23,8 +23,8 @@
     {
       "id": "pro",
       "prices": {
-        "month": 400,
-        "year": 4000
+        "month": 500,
+        "year": 5000
       },
       "limits": {
         "max_expiry_seconds": 604800,
@@ -37,8 +37,8 @@
     {
       "id": "team",
       "prices": {
-        "month": 2500,
-        "year": 25000
+        "month": 3000,
+        "year": 30000
       },
       "limits": {
         "max_expiry_seconds": 604800,
@@ -51,8 +51,8 @@
     {
       "id": "multi_team",
       "prices": {
-        "month": 5000,
-        "year": 50000
+        "month": 6500,
+        "year": 65000
       },
       "limits": {
         "max_expiry_seconds": 604800,

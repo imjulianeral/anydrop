@@ -12,7 +12,7 @@ describe("pricing", { tags: ["pricing"] }, () => {
       "true"
     );
     await expect(screen.getByRole("row", /^Price /u)).toContainText(
-      "or $40 a year"
+      "or $50 a year"
     );
   });
 

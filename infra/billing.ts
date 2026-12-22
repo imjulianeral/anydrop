@@ -55,21 +55,21 @@ const offers: readonly Offer[] = [
     description: "100 GB of storage, files up to 10 GB, kept up to 7 days.",
     id: "pro",
     name: "Phemera Pro",
-    prices: { month: 400, year: 4000 },
+    prices: { month: 500, year: 5000 },
   },
   {
     description:
       "1 TB of shared storage, files up to 100 GB, 10 seats and a custom domain.",
     id: "team",
     name: "Phemera Team",
-    prices: { month: 2500, year: 25_000 },
+    prices: { month: 3000, year: 30_000 },
   },
   {
     description:
       "2.5 TB of shared storage, files up to 500 GB, 25 seats and 10 custom domains.",
     id: "multi_team",
     name: "Phemera Multi Team",
-    prices: { month: 5000, year: 50_000 },
+    prices: { month: 6500, year: 65_000 },
   },
   {
     description:

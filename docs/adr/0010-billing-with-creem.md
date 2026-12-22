@@ -36,7 +36,7 @@ Each entry names the file and the code it applies to, so it stays findable as li
 ### `infra/billing.ts`
 
 - **`BILLING_SYNC_PATH`**: * * Where the Api Worker hands verified Creem events to the backend. The * Worker refuses it from the outside, so only its own calls get there.
-- **`offers`**: Prices and limits from the Phemera Competitor Tiers doc.
+- **`offers`**: Limits from the Phemera Competitor Tiers doc. Prices rose on 2026-12-22 with Cloudflare’s R2 storage rate, so every plan stays positive with its quota full; `docs/billing.md` has the figures.
 - **`description:`**: Sold per unit: the subscription's units are the number of domains.
 - **`CreemCatalog`**: * * One Creem product per plan and billing period: a Creem product carries a * single price. Each product's `plan_key` metadata is `<plan>_<interval>`, * which is how the backend tells plans apart in the subscriptions Creem * sends back. Creem is the merchant of record, so tax is added on top by * the buyer's country.
 - **`forwardCreemEvents`**: * * Subscribes the Api Worker to Creem's checkout and subscription events. * `consumeEvents` creates the webhook endpoint and verifies each delivery; * this passes the subscription ID (and a paid one's transaction) on to the * backend, which reads the rest from Creem. A failed hand-off fails the * delivery, so Creem retries it. Paid transactions are what the backoffice * counts as revenue.

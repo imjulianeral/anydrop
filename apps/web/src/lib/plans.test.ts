@@ -40,7 +40,7 @@ describe("the pricing ledger", () => {
       "multi_team",
     ]);
     expect(LEDGER_PLANS.map((plan) => plan.prices?.month ?? 0)).toStrictEqual([
-      0, 400, 2500, 5000,
+      0, 500, 3000, 6500,
     ]);
   });
 

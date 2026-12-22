@@ -147,8 +147,8 @@ defmodule PhemeraWeb.BackofficeControllerTest do
 
       body = overview(operator, "30")
 
-      assert body["revenue"]["mrr_cents"] == round(400 + 25_000 / 12 + 5_300 + 4_000 / 12)
-      assert body["revenue"]["arr_cents"] == 400 * 12 + 25_000 + 5_300 * 12 + 4_000
+      assert body["revenue"]["mrr_cents"] == round(500 + 30_000 / 12 + 6_800 + 5_000 / 12)
+      assert body["revenue"]["arr_cents"] == 500 * 12 + 30_000 + 6_800 * 12 + 5_000
       assert body["revenue"]["collecting"] == false
 
       assert %{
